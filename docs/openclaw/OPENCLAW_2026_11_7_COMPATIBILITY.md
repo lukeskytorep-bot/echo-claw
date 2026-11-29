@@ -1,6 +1,6 @@
 # OpenClaw 2026.11.7 compatibility baseline
 
-Status: ECHO-4 0.4.0-rc.6 host compatibility candidate, independent re-audit and real H1–H6 pending. The 2026.11.12 native Windows report is diagnostic evidence, not successful host acceptance.
+Status: ECHO-4 0.4.0-rc.7 host compatibility candidate, independent re-audit and real H1–H6 pending. The 2026.11.12 native Windows report is diagnostic evidence, not successful host acceptance.
 
 Verified on 2026-11-24 against the public OpenClaw documentation and stable release information.
 

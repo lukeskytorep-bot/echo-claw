@@ -1,5 +1,5 @@
 {
-  "candidate": "0.4.0-rc.6",
+  "candidate": "0.4.0-rc.7",
   "date": "2026-11-29",
   "environment": {
     "node": "v22.16.0",
@@ -8,7 +8,7 @@
     "native_windows_executed": false,
     "supported_node_ci_executed": false
   },
-  "execution": "First three test files completed in aggregate runner; remaining seven executed separately after aggregate timeout. Targeted review and Windows CLI tests rerun after metadata bump.",
+  "execution": "All ten test files completed separately. A combined run of three files was interrupted by the execution limit and is not included in the counts.",
   "test_files": {
     "echo2.test.mjs": {
       "tests": 76,
@@ -83,23 +83,26 @@
       "todo": 0
     },
     "echo4-rc5-review.test.mjs": {
-      "tests": 2,
-      "pass": 2,
+      "tests": 4,
+      "pass": 4,
       "fail": 0,
       "cancelled": 0,
       "skipped": 0,
       "todo": 0
     }
   },
-  "total_passed": 214,
+  "total_passed": 216,
   "total_failed": 0,
   "syntax_passed": 36,
-  "shell_wrapper_syntax": "PASS (sh -n)",
-  "powershell_wrapper_syntax": "NOT_RUN (pwsh unavailable)",
   "baselines": {
     "protocols": 4,
     "overlay": 1,
     "targets": 126
   },
-  "real_host_gate": "NOT_RUN"
+  "real_host_gate": "NOT_RUN",
+  "limitations": [
+    "Windows file symlink test cases may be unavailable without privilege; Linux executed all cases.",
+    "lstat checks are not a guarantee against malicious concurrent filesystem replacement.",
+    "Windows CI logs provided by owner show RC6 E2-T61 path error and obsolete duplicate PDF; RC7 CI not run here."
+  ]
 }

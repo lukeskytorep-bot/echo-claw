@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { buildPlan, install, diagnose } from '../installer/echo4-install.mjs';
+import { buildPlan, install, diagnose, rollbackTransaction } from '../installer/echo4-install.mjs';
 import { ownerToolPolicy } from '../installer/host-ops.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fake = path.join(root,'tests','fixtures','fake-openclaw.mjs');
@@ -48,4 +48,43 @@ test('RC5-A2 owner deny takes precedence in plan, installation, self-test and di
   assert.equal(ownerToolPolicy({alsoAllow:['echo_owner_session']}).ok,true);
   assert.equal(ownerToolPolicy({allow:['other'],alsoAllow:['echo_owner_session']}).ok,false);
   assert.equal(ownerToolPolicy({deny:'echo_owner_session'}).blocked,true);
+});
+
+test('RC6-A1 refuses file symlinks, dangling symlinks, hardlinks and non-regular workspace files before mutation', t => {
+  const f=fixture(t), m=f.opts.monitorWorkspace, v=f.opts.viewerWorkspace;
+  fs.mkdirSync(m); fs.mkdirSync(v);
+  const original=path.join(m,'AGENTS.md'), alias=path.join(v,'AGENTS.md');
+  fs.writeFileSync(original,'MONITOR ORIGINAL');
+  const cases=[['hardlink',()=>fs.linkSync(original,alias)],['directory',()=>fs.mkdirSync(alias)]];
+  const addSymlinkCases=()=>cases.push(['symlink',()=>fs.symlinkSync(original,alias,'file')],['dangling symlink',()=>fs.symlinkSync(path.join(f.dir,'missing'),alias,'file')]);
+  if(process.platform !== 'win32') addSymlinkCases();
+  else {
+    const probe=path.join(f.dir,'symlink-probe');
+    try { fs.symlinkSync(original,probe,'file'); fs.unlinkSync(probe); addSymlinkCases(); }
+    catch(e) { if(!['EPERM','EACCES'].includes(e.code)) throw e; t.diagnostic('Windows file symlink cases unavailable: privilege required; hardlink cases still mandatory'); }
+  }
+  for(const [kind,setup] of cases) {
+    setup();
+    const plan=buildPlan(f.opts); assert.equal(plan.ok,false,kind); assert.ok(plan.workspaceFileBlocks.length,kind);
+    for(const forceConflicts of [false,true]) assert.throws(()=>install({...f.opts,forceConflicts}),{code:'UNSAFE_WORKSPACE_FILE'},kind);
+    assert.equal(fs.readFileSync(original,'utf8'),'MONITOR ORIGINAL',kind);
+    assert.equal(f.read().installed,false); assert.equal(fs.existsSync(f.opts.transactionRoot),false); noMutation(f.read());
+    if(kind==='directory') fs.rmdirSync(alias); else fs.unlinkSync(alias);
+  }
+  const external=path.join(f.dir,'external'); fs.writeFileSync(external,'EXTERNAL ORIGINAL');
+  fs.linkSync(external,path.join(v,'SOUL.md'));
+  assert.equal(buildPlan(f.opts).ok,false); assert.throws(()=>install(f.opts),{code:'UNSAFE_WORKSPACE_FILE'});
+  assert.equal(fs.readFileSync(external,'utf8'),'EXTERNAL ORIGINAL'); noMutation(f.read());
+});
+
+test('RC6-A1 rollback never writes through a replacement hardlink even with force', t => {
+  const f=fixture(t), m=f.opts.monitorWorkspace;
+  fs.mkdirSync(m); const dest=path.join(m,'AGENTS.md'); fs.writeFileSync(dest,'MONITOR ORIGINAL');
+  const r=install(f.opts), external=path.join(f.dir,'external'); fs.writeFileSync(external,'EXTERNAL ORIGINAL');
+  fs.unlinkSync(dest); fs.linkSync(external,dest);
+  const blocked=rollbackTransaction({command:fake,transactionDir:r.transactionDir});
+  assert.equal(blocked.status,'ROLLBACK_BLOCKED_USER_CHANGES');
+  const forced=rollbackTransaction({command:fake,transactionDir:r.transactionDir,forceUserChanges:true});
+  assert.equal(forced.ok,false); assert.equal(forced.status,'ROLLBACK_INCOMPLETE');
+  assert.equal(fs.readFileSync(external,'utf8'),'EXTERNAL ORIGINAL'); assert.equal(fs.readFileSync(dest,'utf8'),'EXTERNAL ORIGINAL');
 });

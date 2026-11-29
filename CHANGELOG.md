@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0-rc.7 - RC6 audit and Windows CI follow-up
+
+- reject symbolic links (including dangling links), multiply-linked files and non-regular AGENTS.md/SOUL.md before host mutations; repeat checks before writes and rollback, including forced operations;
+- use fileURLToPath in E2-T61 for native Windows and paths containing escaped characters;
+- retain strict manifest verification; remove the obsolete mojibake-named Telepathy PDF from Git main when present (keep the correctly named PDF);
+- real Windows CI and H1-H6 remain required.
+
 ## 0.4.0-rc.6 - RC5 audit follow-up
 
 - resolve existing workspace ancestors to physical paths before allowing installation; reject overlapping symlink/junction destinations even with force;

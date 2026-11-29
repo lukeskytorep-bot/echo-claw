@@ -30,3 +30,7 @@ Run the real H1-H6 gate documented in `ECHO_4_REAL_HOST_GATE_PL.md`. Only explic
 ## RC6 audit follow-up
 
 The installer rejects overlapping physical Monitor/Viewer directories (including links and existing ancestors of not-yet-created directories). Explicit local `main.tools.deny` for `echo_owner_session` or `*` blocks installation even with `--force-conflicts`. Self-test and diagnose use the same local policy evaluator. This does not substitute for testing effective runtime permissions, authorized owner invocation or H1–H6.
+
+## RC7 audit and CI follow-up
+
+Workspace instruction files must be independent regular files; symlinks, dangling symlinks, hardlinks and non-regular files are rejected even with force. If upgrading a checkout containing the obsolete `TELEPATHY MODULE ÔÇô PROTOCOL FOR AI VIEWER v1.1.pdf`, remove only that file and retain the correctly named PDF with `–`. The manifest intentionally rejects extra files. E2-T61 uses native file URL conversion. Native Windows CI and real host acceptance remain pending.

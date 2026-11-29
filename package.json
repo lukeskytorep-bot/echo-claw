@@ -1,6 +1,6 @@
 {
   "name": "@presence-beyond-form/echo-claw",
-  "version": "0.4.0-rc.6",
+  "version": "0.4.0-rc.7",
   "private": true,
   "type": "module",
   "description": "ECHO-CLAW ECHO-4 release candidate: durable Session Core, native OpenClaw integration, installer and real-host validation gates.",

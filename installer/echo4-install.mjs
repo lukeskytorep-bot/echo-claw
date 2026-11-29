@@ -29,7 +29,31 @@ function jsonPrint(value) { process.stdout.write(`${JSON.stringify(value, null, 
 function stable(v) { return JSON.stringify(v); }
 function sameValue(a, b) { return stable(a) === stable(b); }
 function sha256Buffer(buf) { return crypto.createHash('sha256').update(buf).digest('hex'); }
-function fileSha256(file) { return fs.existsSync(file) ? sha256Buffer(fs.readFileSync(file)) : null; }
+// lstat also detects dangling links. Reject every multiply-linked file, not
+// just aliases among the four known paths: an external file may share it.
+function workspaceFileStat(file) {
+  let stat;
+  try { stat = fs.lstatSync(file); }
+  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) {
+    throw Object.assign(new Error(`Unsafe workspace file (expected an independent regular file): ${file}`), { code: 'UNSAFE_WORKSPACE_FILE', file });
+  }
+  return stat;
+}
+function fileSha256(file) { return workspaceFileStat(file) ? sha256Buffer(fs.readFileSync(file)) : null; }
+function checkWorkspaceFiles(...dirs) {
+  const conflicts = [];
+  for (const dir of dirs) for (const name of ['AGENTS.md', 'SOUL.md']) {
+    const file = path.join(physicalWorkspace(dir), name);
+    try { workspaceFileStat(file); }
+    catch (error) { conflicts.push({ path: file, code: error.code ?? 'WORKSPACE_FILE_CHECK_FAILED', message: error.message }); }
+  }
+  return conflicts;
+}
+function assertWorkspaceFiles(...dirs) {
+  const conflicts = checkWorkspaceFiles(...dirs);
+  if (conflicts.length) throw Object.assign(new Error('Unsafe workspace files; resolve links or invalid file types before installation'), { code: 'UNSAFE_WORKSPACE_FILE', details: conflicts });
+}
 
 function pluginEntryFromList(value) {
   const items = Array.isArray(value) ? value : value?.plugins;
@@ -134,6 +158,7 @@ export function buildPlan({ command, monitorWorkspace = DEFAULT_MONITOR_WORKSPAC
   if (Array.isArray(pluginsDeny.value) && pluginsDeny.value.includes(ECHO4_PLUGIN_ID)) policyBlocks.push('plugins.deny contains echo-claw');
   if (pluginConfig.value?.enabled === false) policyBlocks.push('plugins.entries.echo-claw.enabled=false');
   const expectedMonitor = expandHome(monitorWorkspace), expectedViewer = expandHome(viewerWorkspace);
+  const workspaceFileBlocks = checkWorkspaceFiles(expectedMonitor, expectedViewer);
   if (workspaceOverlap(expectedMonitor, expectedViewer)) conflicts.push({ path: 'agents.entries.echo-monitor/viewer.workspace', existing: [monitorWorkspace, viewerWorkspace], expected: 'distinct non-overlapping workspaces' });
   if (monitor.exists && monitor.value?.workspace && expandHome(monitor.value.workspace) !== expectedMonitor) conflicts.push({ path: 'agents.entries.echo-monitor.workspace', existing: monitor.value.workspace, expected: monitorWorkspace });
   if (monitor.exists && monitor.value?.skills !== undefined && stable(monitor.value.skills) !== stable([])) conflicts.push({ path: 'agents.entries.echo-monitor.skills', existing: monitor.value.skills, expected: [] });
@@ -151,7 +176,8 @@ export function buildPlan({ command, monitorWorkspace = DEFAULT_MONITOR_WORKSPAC
     if (existing !== undefined && existing !== true) conflicts.push({ path: `plugins.entries.echo-claw.hooks.${key}`, existing, expected: true });
   }
   return {
-    ok: conflicts.length === 0 && policyBlocks.length === 0,
+    ok: conflicts.length === 0 && policyBlocks.length === 0 && workspaceFileBlocks.length === 0,
+    workspaceFileBlocks,
     policyBlocks,
     pluginInstalled: !!plugin,
     plugin,
@@ -206,7 +232,7 @@ function planWorkspace(srcDir, destDir, txDir, role, force = false) {
     const source = path.join(srcDir, name), dest = path.join(destDir, name);
     const content = fs.readFileSync(source);
     const installedSha256 = sha256Buffer(content);
-    if (fs.existsSync(dest)) {
+    if (workspaceFileStat(dest)) {
       const existing = fs.readFileSync(dest);
       if (Buffer.compare(existing, content) === 0) { changes.push({ role, file: dest, source, action: 'unchanged', installedSha256 }); continue; }
       if (!force) { const e = new Error(`workspace conflict: ${dest}`); e.code = 'WORKSPACE_CONFLICT'; throw e; }
@@ -217,13 +243,22 @@ function planWorkspace(srcDir, destDir, txDir, role, force = false) {
   return changes;
 }
 function applyWorkspacePlan(changes = []) {
-  for (const c of changes) if (c.action !== 'unchanged') { ensureDir(path.dirname(c.file)); fs.copyFileSync(c.source, c.file); }
+  // Check all destinations before writing any file; repeat immediately before each copy.
+  for (const c of changes) workspaceFileStat(c.file);
+  for (const c of changes) if (c.action !== 'unchanged') {
+    ensureDir(path.dirname(c.file));
+    const current = fileSha256(c.file);
+    if (current !== (c.originalSha256 ?? null)) throw Object.assign(new Error(`Workspace changed after planning: ${c.file}`), { code: 'WORKSPACE_CONFLICT' });
+    fs.copyFileSync(c.source, c.file, c.action === 'created' ? fs.constants.COPYFILE_EXCL : 0);
+  }
 }
 function verifyWorkspaceInstalled(changes = []) {
   const conflicts = [];
   for (const c of changes) {
     if (c.action === 'unchanged') continue;
-    const current = fileSha256(c.file);
+    let current;
+    try { current = fileSha256(c.file); }
+    catch (error) { conflicts.push({ phase: 'workspace-user-change', role: c.role, file: c.file, error: error.message }); continue; }
     const safe = c.action === 'created'
       ? (current === c.installedSha256 || current === null)
       : c.action === 'overwritten'
@@ -248,7 +283,7 @@ function restoreWorkspace(changes = [], { forceUserChanges = false } = {}) {
       if (c.action === 'overwritten' && c.backup) {
         if (forceUserChanges || current === c.installedSha256) fs.copyFileSync(c.backup, c.file);
       }
-      if (c.action === 'created' && fs.existsSync(c.file)) errors.push({ phase: 'workspace-verify', file: c.file, error: 'created file still exists after rollback' });
+      if (c.action === 'created' && workspaceFileStat(c.file)) errors.push({ phase: 'workspace-verify', file: c.file, error: 'created file still exists after rollback' });
       if (c.action === 'overwritten' && c.originalSha256 && fileSha256(c.file) !== c.originalSha256) errors.push({ phase: 'workspace-verify', file: c.file, error: 'restored file hash mismatch' });
     } catch (error) { errors.push({ phase: 'workspace-restore', file: c.file, error: String(error.message ?? error) }); }
   }
@@ -342,6 +377,7 @@ export function install({ command, source = 'local-link', gitRef = null, forceCo
   if (source === 'git' && !gitRef) { const e = new Error('git installation requires an explicit --git-ref (prefer a commit SHA)'); e.code = 'GIT_REF_REQUIRED'; throw e; }
   if (!acceptCapabilities) { const e = new Error('ECHO-CLAW declares plugin capabilities. Review openclaw.plugin.json and rerun with --accept-capabilities.'); e.code = 'CAPABILITY_CONSENT_REQUIRED'; e.details = { contracts: JSON.parse(fs.readFileSync(path.join(ROOT, 'openclaw.plugin.json'), 'utf8')).contracts ?? {} }; throw e; }
   if (workspaceOverlap(monitorWorkspace, viewerWorkspace)) { const e = new Error('Monitor and Viewer workspaces must be distinct and non-overlapping'); e.code = 'WORKSPACE_OVERLAP'; throw e; }
+  assertWorkspaceFiles(monitorWorkspace, viewerWorkspace);
   // Capability consent and host-version checks precede local dependency prep.
   // This is checkout-only preparation; no OpenClaw config has been changed.
   let localSdk = null;
@@ -353,6 +389,7 @@ export function install({ command, source = 'local-link', gitRef = null, forceCo
   const pf = preflight({ command, requireGateway: false, nodeVersion });
   if (!pf.ok) { const e = new Error('ECHO-4 preflight failed'); e.code = 'PREFLIGHT_FAILED'; e.details = pf; throw e; }
   const plan = buildPlan({ command, dataDir, monitorWorkspace, viewerWorkspace });
+  if (plan.workspaceFileBlocks.length) throw Object.assign(new Error('Unsafe workspace files'), { code: 'UNSAFE_WORKSPACE_FILE', details: plan.workspaceFileBlocks });
   if (plan.policyBlocks.length) { const e = new Error('Existing OpenClaw policy blocks ECHO-CLAW; installer will not change this policy automatically'); e.code = 'PLUGIN_POLICY_BLOCKED'; e.details = plan; throw e; }
   if (plan.conflicts.length && !forceConflicts) { const e = new Error('ECHO-4 install conflicts detected'); e.code = 'INSTALL_CONFLICT'; e.details = plan; throw e; }
   if (plan.pluginInstalled) { const e = new Error('echo-claw is already installed; ECHO-4 installer refuses to replace an existing tracked plugin automatically'); e.code = 'PLUGIN_ALREADY_INSTALLED'; e.details = plan; throw e; }
@@ -385,10 +422,11 @@ export function install({ command, source = 'local-link', gitRef = null, forceCo
 
     const monitorDest = physicalWorkspace(monitorWorkspace), viewerDest = physicalWorkspace(viewerWorkspace);
     if (workspaceOverlap(monitorDest, viewerDest)) { const e = new Error('Monitor and Viewer workspaces must be distinct and non-overlapping'); e.code = 'WORKSPACE_OVERLAP'; throw e; }
+    assertWorkspaceFiles(monitorDest, viewerDest);
     const monitorPlan = planWorkspace(path.join(ROOT, 'agents', 'monitor'), monitorDest, txDir, 'monitor', forceConflicts);
     const viewerPlan = planWorkspace(path.join(ROOT, 'agents', 'viewer'), viewerDest, txDir, 'viewer', forceConflicts);
     tx.workspaceChanges.push(...monitorPlan, ...viewerPlan); tx.phase = 'WORKSPACE_PLANNED'; writeJson(txFile, tx);
-    applyWorkspacePlan(monitorPlan); applyWorkspacePlan(viewerPlan); tx.phase = 'WORKSPACE_APPLIED'; writeJson(txFile, tx);
+    applyWorkspacePlan([...monitorPlan, ...viewerPlan]); tx.phase = 'WORKSPACE_APPLIED'; writeJson(txFile, tx);
     setConfigPath('agents.entries.echo-monitor.workspace', monitorWorkspace, { command });
     setConfigPath('agents.entries.echo-monitor.skills', [], { command });
     setConfigPath('agents.entries.echo-monitor.tools.allow', ['echo_monitor_session'], { command });

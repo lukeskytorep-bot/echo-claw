@@ -1,6 +1,6 @@
 # ECHO-4 — instalacja na OpenClaw 2026.11.7
 
-Status: kandydat 0.4.0-rc.6 po FIX HOST; zachowuje FIX A1–A7 oraz poprawkę granicy Reveal PL/EN. RC6 dodatkowo odrzuca fizycznie nakładające się workspace (symlink/junction) oraz jawną blokadę narzędzia właściciela, także z `--force-conflicts`. Nie jest to jeszcze finalny release PASS; wymagane są bramki H1–H6 na rzeczywistym hoście.
+Status: kandydat 0.4.0-rc.7 po FIX HOST; zachowuje FIX A1–A7 oraz poprawkę granicy Reveal PL/EN. RC7 zachowuje kontrole RC6 i odrzuca fizycznie nakładające się workspace (symlink/junction) oraz jawną blokadę narzędzia właściciela, także z `--force-conflicts`. AGENTS.md i SOUL.md muszą być niezależnymi zwykłymi plikami (bez symlinków i hardlinków), również przy wymuszaniu instalacji. Nie jest to jeszcze finalny release PASS; wymagane są bramki H1–H6 na rzeczywistym hoście.
 
 ## Wymagania
 

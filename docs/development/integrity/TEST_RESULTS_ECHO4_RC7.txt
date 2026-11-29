@@ -1,0 +1,1434 @@
+Node v22.16.0, Linux; ten completed independent file runs.
+
+=== echo2.test.mjs ===
+TAP version 13
+# (node:120538) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: E2-T01 bundled target catalog is 126 and bytes match catalog hashes
+ok 1 - E2-T01 bundled target catalog is 126 and bytes match catalog hashes
+  ---
+  duration_ms: 27.694794
+  type: 'test'
+  ...
+# Subtest: E2-T02 approved protocol pins resolve exactly
+ok 2 - E2-T02 approved protocol pins resolve exactly
+  ---
+  duration_ms: 0.695016
+  type: 'test'
+  ...
+# Subtest: E2-T03 unknown protocol/version fails closed before session creation
+ok 3 - E2-T03 unknown protocol/version fails closed before session creation
+  ---
+  duration_ms: 10.89762
+  type: 'test'
+  ...
+# Subtest: E2-T04 trusted caller identity is capability-bound to the engine authority, not model-authored
+ok 4 - E2-T04 trusted caller identity is capability-bound to the engine authority, not model-authored
+  ---
+  duration_ms: 1.036208
+  type: 'test'
+  ...
+# Subtest: E2-T05 no-code exposes no substitute code; neutral-code is independent and stable
+ok 5 - E2-T05 no-code exposes no substitute code; neutral-code is independent and stable
+  ---
+  duration_ms: 15.373614
+  type: 'test'
+  ...
+# Subtest: E2-T06 target commit is immutable through legal API
+ok 6 - E2-T06 target commit is immutable through legal API
+  ---
+  duration_ms: 13.270431
+  type: 'test'
+  ...
+# Subtest: E2-T07 Viewer and Monitor cannot read full target before Reveal
+ok 7 - E2-T07 Viewer and Monitor cannot read full target before Reveal
+  ---
+  duration_ms: 15.51315
+  type: 'test'
+  ...
+# Subtest: E2-T08 human conductor cannot be silently replaced by AI Monitor
+ok 8 - E2-T08 human conductor cannot be silently replaced by AI Monitor
+  ---
+  duration_ms: 16.042411
+  type: 'test'
+  ...
+# Subtest: E2-T09 logical step acceptance advances atomically when no checkpoint exists
+ok 9 - E2-T09 logical step acceptance advances atomically when no checkpoint exists
+  ---
+  duration_ms: 17.522285
+  type: 'test'
+  ...
+# Subtest: E2-T10 checkpoint cannot be bypassed by creating next attempt
+ok 10 - E2-T10 checkpoint cannot be bypassed by creating next attempt
+  ---
+  duration_ms: 18.397946
+  type: 'test'
+  ...
+# Subtest: E2-T11 physical transport receipt is persisted before dispatch
+ok 11 - E2-T11 physical transport receipt is persisted before dispatch
+  ---
+  duration_ms: 14.518963
+  type: 'test'
+  ...
+# Subtest: E2-T12 failed receipt persistence blocks physical dispatch authorization
+ok 12 - E2-T12 failed receipt persistence blocks physical dispatch authorization
+  ---
+  duration_ms: 14.827428
+  type: 'test'
+  ...
+# Subtest: E2-T13 multiple physical provider retries remain under one logical attempt
+ok 13 - E2-T13 multiple physical provider retries remain under one logical attempt
+  ---
+  duration_ms: 14.521006
+  type: 'test'
+  ...
+# Subtest: E2-T14 interrupted/failed logical attempt does not complete a step
+ok 14 - E2-T14 interrupted/failed logical attempt does not complete a step
+  ---
+  duration_ms: 14.889439
+  type: 'test'
+  ...
+# Subtest: E2-T15 invalid response is REJECTED and retry can be accepted only once for the same step instance
+ok 15 - E2-T15 invalid response is REJECTED and retry can be accepted only once for the same step instance
+  ---
+  duration_ms: 15.564926
+  type: 'test'
+  ...
+# Subtest: E2-T16 complete RV Lite Core reaches BLIND_COMPLETE only after final checkpoint
+ok 16 - E2-T16 complete RV Lite Core reaches BLIND_COMPLETE only after final checkpoint
+  ---
+  duration_ms: 21.329142
+  type: 'test'
+  ...
+# Subtest: E2-T17 Reveal before formal BLIND_COMPLETE is denied
+ok 17 - E2-T17 Reveal before formal BLIND_COMPLETE is denied
+  ---
+  duration_ms: 11.46719
+  type: 'test'
+  ...
+# Subtest: E2-T18 unresolved physical/logical attempt blocks Reveal authorization
+ok 18 - E2-T18 unresolved physical/logical attempt blocks Reveal authorization
+  ---
+  duration_ms: 21.481627
+  type: 'test'
+  ...
+# Subtest: E2-T19 Reveal is idempotent and returns exactly committed target
+ok 19 - E2-T19 Reveal is idempotent and returns exactly committed target
+  ---
+  duration_ms: 22.230822
+  type: 'test'
+  ...
+# Subtest: E2-T20 crash after durable Reveal commit recovers same Reveal without second disclosure state
+ok 20 - E2-T20 crash after durable Reveal commit recovers same Reveal without second disclosure state
+  ---
+  duration_ms: 105.718889
+  type: 'test'
+  ...
+# Subtest: E2-T21 Reveal persistence failure exposes nothing and leaves authorization retryable
+ok 21 - E2-T21 Reveal persistence failure exposes nothing and leaves authorization retryable
+  ---
+  duration_ms: 20.967648
+  type: 'test'
+  ...
+# Subtest: E2-T22 after Reveal bound Viewer receives durable feedback
+ok 22 - E2-T22 after Reveal bound Viewer receives durable feedback
+  ---
+  duration_ms: 21.860786
+  type: 'test'
+  ...
+# Subtest: E2-T23 revealed target becomes KNOWN_TO_VIEWER and is excluded from future blind session
+ok 23 - E2-T23 revealed target becomes KNOWN_TO_VIEWER and is excluded from future blind session
+  ---
+  duration_ms: 24.095483
+  type: 'test'
+  ...
+# Subtest: E2-T24 known-target training may deliberately reuse a revealed target
+ok 24 - E2-T24 known-target training may deliberately reuse a revealed target
+  ---
+  duration_ms: 24.314136
+  type: 'test'
+  ...
+# Subtest: E2-T25 same target remains eligible for a different Viewer without recorded exposure
+ok 25 - E2-T25 same target remains eligible for a different Viewer without recorded exposure
+  ---
+  duration_ms: 23.690926
+  type: 'test'
+  ...
+# Subtest: E2-T26 pause/resume keeps accepted progress and current step
+ok 26 - E2-T26 pause/resume keeps accepted progress and current step
+  ---
+  duration_ms: 18.326531
+  type: 'test'
+  ...
+# Subtest: E2-T27 viewer context loss enters RECOVERING only from trusted runtime evidence and Resume never changes target commit
+ok 27 - E2-T27 viewer context loss enters RECOVERING only from trusted runtime evidence and Resume never changes target commit
+  ---
+  duration_ms: 11.913357
+  type: 'test'
+  ...
+# Subtest: E2-T28 Cancel is terminal for Resume
+ok 28 - E2-T28 Cancel is terminal for Resume
+  ---
+  duration_ms: 12.268442
+  type: 'test'
+  ...
+# Subtest: E2-T29 RCP Phase 6 NEW_SIGNAL opens independent cycle and preserves parent step instance
+ok 29 - E2-T29 RCP Phase 6 NEW_SIGNAL opens independent cycle and preserves parent step instance
+  ---
+  duration_ms: 29.171954
+  type: 'test'
+  ...
+# Subtest: E2-T30 RCP extension limit pauses for explicit decision instead of auto-Reveal
+ok 30 - E2-T30 RCP extension limit pauses for explicit decision instead of auto-Reveal
+  ---
+  duration_ms: 56.767771
+  type: 'test'
+  ...
+# Subtest: E2-T31 RCP extension-limit conductor may finish blind explicitly, with reason recorded
+ok 31 - E2-T31 RCP extension-limit conductor may finish blind explicitly, with reason recorded
+  ---
+  duration_ms: 25.479045
+  type: 'test'
+  ...
+# Subtest: E2-T32 adjunct neutrality is verified, never declared by model/caller params
+ok 32 - E2-T32 adjunct neutrality is verified, never declared by model/caller params
+  ---
+  duration_ms: 17.227018
+  type: 'test'
+  ...
+# Subtest: E2-T33 audit trail is hash chained and tampering is detectable
+ok 33 - E2-T33 audit trail is hash chained and tampering is detectable
+  ---
+  duration_ms: 13.80507
+  type: 'test'
+  ...
+# Subtest: E2-T34 durable restart restores current step, accepted result and target commit
+ok 34 - E2-T34 durable restart restores current step, accepted result and target commit
+  ---
+  duration_ms: 76.305335
+  type: 'test'
+  ...
+# Subtest: E2-T35 target revision collision with different bytes fails closed
+ok 35 - E2-T35 target revision collision with different bytes fails closed
+  ---
+  duration_ms: 8.019673
+  type: 'test'
+  ...
+# Subtest: E2-T36 post-Reveal lifecycle closes only through REVEALED -> POST_REVEAL -> CLOSED
+ok 36 - E2-T36 post-Reveal lifecycle closes only through REVEALED -> POST_REVEAL -> CLOSED
+  ---
+  duration_ms: 19.529176
+  type: 'test'
+  ...
+# Subtest: E2-T37 pre-Reveal session views redact target identity from Monitor, Viewer and blind human owner
+ok 37 - E2-T37 pre-Reveal session views redact target identity from Monitor, Viewer and blind human owner
+  ---
+  duration_ms: 11.874201
+  type: 'test'
+  ...
+# Subtest: E2-T38 blind AI Monitor cannot choose a specific target and reservation response never discloses selected identity
+ok 38 - E2-T38 blind AI Monitor cannot choose a specific target and reservation response never discloses selected identity
+  ---
+  duration_ms: 11.476874
+  type: 'test'
+  ...
+# Subtest: E2-T39 full audit payload is sealed from conductors pre-Reveal but audit integrity may still be checked
+ok 39 - E2-T39 full audit payload is sealed from conductors pre-Reveal but audit integrity may still be checked
+  ---
+  duration_ms: 11.122422
+  type: 'test'
+  ...
+# Subtest: E2-T40 Reveal authorization is idempotent, target-redacted for conductor and rejects a second key
+ok 40 - E2-T40 Reveal authorization is idempotent, target-redacted for conductor and rejects a second key
+  ---
+  duration_ms: 19.483338
+  type: 'test'
+  ...
+# Subtest: E2-T41 restart recovery marks dispatched physical outcome UNKNOWN, preserves logical attempt and resumes same step
+ok 41 - E2-T41 restart recovery marks dispatched physical outcome UNKNOWN, preserves logical attempt and resumes same step
+  ---
+  duration_ms: 69.702847
+  type: 'test'
+  ...
+# Subtest: E2-T42 recovery treats persisted pre-dispatch authorization as UNKNOWN when external dispatch cannot be proven absent
+ok 42 - E2-T42 recovery treats persisted pre-dispatch authorization as UNKNOWN when external dispatch cannot be proven absent
+  ---
+  duration_ms: 11.567409
+  type: 'test'
+  ...
+# Subtest: E2-T43 Viewer cannot inspect a session bound to a different Viewer identity
+ok 43 - E2-T43 Viewer cannot inspect a session bound to a different Viewer identity
+  ---
+  duration_ms: 11.741735
+  type: 'test'
+  ...
+# Subtest: E2-T44 Reveal is the first point where target identity becomes visible to Monitor and bound Viewer
+ok 44 - E2-T44 Reveal is the first point where target identity becomes visible to Monitor and bound Viewer
+  ---
+  duration_ms: 20.46086
+  type: 'test'
+  ...
+# Subtest: E2-T45 RV Lite Extended executes its distinct Step 3 deepening and reaches BLIND_COMPLETE
+ok 45 - E2-T45 RV Lite Extended executes its distinct Step 3 deepening and reaches BLIND_COMPLETE
+  ---
+  duration_ms: 20.459989
+  type: 'test'
+  ...
+# Subtest: E2-T46 Telepathy T0-T10 runs end-to-end with durable neutral T9 tasking and reaches BLIND_COMPLETE
+ok 46 - E2-T46 Telepathy T0-T10 runs end-to-end with durable neutral T9 tasking and reaches BLIND_COMPLETE
+  ---
+  duration_ms: 29.255698
+  type: 'test'
+  ...
+# Subtest: E2-T47 Telepathy cannot enter T9 until at least one neutral tasking question is durably frozen
+ok 47 - E2-T47 Telepathy cannot enter T9 until at least one neutral tasking question is durably frozen
+  ---
+  duration_ms: 29.263919
+  type: 'test'
+  ...
+# Subtest: E2-T48 Telepathy T9 validation uses durable frozen question count, not caller-supplied runtime count
+ok 48 - E2-T48 Telepathy T9 validation uses durable frozen question count, not caller-supplied runtime count
+  ---
+  duration_ms: 27.522059
+  type: 'test'
+  ...
+# Subtest: E2-T49 Telepathy tasking neutrality is fail-closed and the frozen set is immutable
+ok 49 - E2-T49 Telepathy tasking neutrality is fail-closed and the frozen set is immutable
+  ---
+  duration_ms: 11.023715
+  type: 'test'
+  ...
+# Subtest: E2-T50 RCP Phase 6 NO_NEW_SIGNAL closes blind phase without opening another cycle
+ok 50 - E2-T50 RCP Phase 6 NO_NEW_SIGNAL closes blind phase without opening another cycle
+  ---
+  duration_ms: 22.843266
+  type: 'test'
+  ...
+# Subtest: E2-T51 full audit becomes available to Monitor only after Reveal
+ok 51 - E2-T51 full audit becomes available to Monitor only after Reveal
+  ---
+  duration_ms: 20.793842
+  type: 'test'
+  ...
+# Subtest: E2-T52 Reveal execution rejects an idempotency key that does not match its authorization
+ok 52 - E2-T52 Reveal execution rejects an idempotency key that does not match its authorization
+  ---
+  duration_ms: 18.465476
+  type: 'test'
+  ...
+# Subtest: E2-T53 duplicate target import with identical bytes is idempotent and does not duplicate library rows
+ok 53 - E2-T53 duplicate target import with identical bytes is idempotent and does not duplicate library rows
+  ---
+  duration_ms: 11.367033
+  type: 'test'
+  ...
+# Subtest: E2-T54 human USER_KNOWN target selection remains explicitly marked and Monitor stays target-redacted before Reveal
+ok 54 - E2-T54 human USER_KNOWN target selection remains explicitly marked and Monitor stays target-redacted before Reveal
+  ---
+  duration_ms: 10.019173
+  type: 'test'
+  ...
+# Subtest: E2-T55 private unpublished target pool is supported while target identity remains sealed from Monitor and Viewer
+ok 55 - E2-T55 private unpublished target pool is supported while target identity remains sealed from Monitor and Viewer
+  ---
+  duration_ms: 9.097084
+  type: 'test'
+  ...
+# Subtest: E2-T56 committed target identity is protected by a database trigger, not only by public API checks
+ok 56 - E2-T56 committed target identity is protected by a database trigger, not only by public API checks
+  ---
+  duration_ms: 11.821843
+  type: 'test'
+  ...
+# Subtest: E2-T57 execution overlay and language are pinned in durable session state and invalid language fails closed
+ok 57 - E2-T57 execution overlay and language are pinned in durable session state and invalid language fails closed
+  ---
+  duration_ms: 7.97678
+  type: 'test'
+  ...
+# Subtest: E2-T58 Reveal authorization and Reveal result are idempotent across two database connections
+ok 58 - E2-T58 Reveal authorization and Reveal result are idempotent across two database connections
+  ---
+  duration_ms: 105.122921
+  type: 'test'
+  ...
+# Subtest: E2-T59 Viewer cannot read revealed feedback from a session bound to another Viewer
+ok 59 - E2-T59 Viewer cannot read revealed feedback from a session bound to another Viewer
+  ---
+  duration_ms: 20.782755
+  type: 'test'
+  ...
+# Subtest: E2-T60 exact execution-overlay pin is durable and target commit timestamp is database-immutable
+ok 60 - E2-T60 exact execution-overlay pin is durable and target commit timestamp is database-immutable
+  ---
+  duration_ms: 10.654631
+  type: 'test'
+  ...
+# Subtest: E2-T61 runtime protocol pins match the exact packaged ECHO-1 manifest bytes
+ok 61 - E2-T61 runtime protocol pins match the exact packaged ECHO-1 manifest bytes
+  ---
+  duration_ms: 0.623931
+  type: 'test'
+  ...
+# Subtest: E2-T62 the same blind Viewer cannot have the same target active in two concurrent sessions
+ok 62 - E2-T62 the same blind Viewer cannot have the same target active in two concurrent sessions
+  ---
+  duration_ms: 13.576082
+  type: 'test'
+  ...
+# Subtest: E2-T63 session creation rejects a Viewer identity not mapped by the bound authority
+ok 63 - E2-T63 session creation rejects a Viewer identity not mapped by the bound authority
+  ---
+  duration_ms: 8.086753
+  type: 'test'
+  ...
+# Subtest: E2-T64 an accepted model response is provenance-bound to one completed physical transport
+ok 64 - E2-T64 an accepted model response is provenance-bound to one completed physical transport
+  ---
+  duration_ms: 12.012734
+  type: 'test'
+  ...
+# Subtest: E2-T65 only one physical transport may be in flight and a completed call cannot be silently retried under the same logical attempt
+ok 65 - E2-T65 only one physical transport may be in flight and a completed call cannot be silently retried under the same logical attempt
+  ---
+  duration_ms: 12.702593
+  type: 'test'
+  ...
+# Subtest: E2-T66 Pause blocks both new physical authorization and dispatch of a receipt that has not yet left the host
+ok 66 - E2-T66 Pause blocks both new physical authorization and dispatch of a receipt that has not yet left the host
+  ---
+  duration_ms: 11.775945
+  type: 'test'
+  ...
+# Subtest: E2-T67 human BLIND session cannot manually select a concrete target_id
+ok 67 - E2-T67 human BLIND session cannot manually select a concrete target_id
+  ---
+  duration_ms: 12.588075
+  type: 'test'
+  ...
+# Subtest: E2-T68 Reveal execution rechecks the session conductor even with a valid authorization
+ok 68 - E2-T68 Reveal execution rechecks the session conductor even with a valid authorization
+  ---
+  duration_ms: 18.179865
+  type: 'test'
+  ...
+# Subtest: E2-T69 neutrality verifier receives authoritative durable blind context, never caller-supplied target context
+ok 69 - E2-T69 neutrality verifier receives authoritative durable blind context, never caller-supplied target context
+  ---
+  duration_ms: 13.67007
+  type: 'test'
+  ...
+# Subtest: E2-T70 session owner principal prevents another human user from reading, cancelling, resuming or revealing the session
+ok 70 - E2-T70 session owner principal prevents another human user from reading, cancelling, resuming or revealing the session
+  ---
+  duration_ms: 20.237891
+  type: 'test'
+  ...
+# Subtest: E2-T71 VIEWER_CONTEXT_LOST requires a trusted host runtime event bound to the exact session and Viewer session
+ok 71 - E2-T71 VIEWER_CONTEXT_LOST requires a trusted host runtime event bound to the exact session and Viewer session
+  ---
+  duration_ms: 10.758465
+  type: 'test'
+  ...
+# Subtest: E2-T72 same Monitor and Viewer agent IDs cannot cross owner-principal boundaries
+ok 72 - E2-T72 same Monitor and Viewer agent IDs cannot cross owner-principal boundaries
+  ---
+  duration_ms: 12.021387
+  type: 'test'
+  ...
+# Subtest: E2-T73 owner binding is durable across restart and remains redacted from non-internal session views
+ok 73 - E2-T73 owner binding is durable across restart and remains redacted from non-internal session views
+  ---
+  duration_ms: 59.138781
+  type: 'test'
+  ...
+# Subtest: E2-T74 owner contexts require a trusted principalId and runtime events require host evidence fields
+ok 74 - E2-T74 owner contexts require a trusted principalId and runtime events require host evidence fields
+  ---
+  duration_ms: 1.061907
+  type: 'test'
+  ...
+# Subtest: E2-T75 owner principal is protected by SQLite immutability and schema is version 4
+ok 75 - E2-T75 owner principal is protected by SQLite immutability and schema is version 4
+  ---
+  duration_ms: 8.059762
+  type: 'test'
+  ...
+# Subtest: E2-T76 unbound legacy sessions fail closed for ordinary actors and new sessions require an explicit owner principal
+ok 76 - E2-T76 unbound legacy sessions fail closed for ordinary actors and new sessions require an explicit owner principal
+  ---
+  duration_ms: 24.880702
+  type: 'test'
+  ...
+1..76
+# tests 76
+# suites 0
+# pass 76
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1669.291272
+
+=== echo3-openclaw.test.mjs ===
+TAP version 13
+# (node:132070) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: E3-T01 plugin declares exactly owner and monitor tools
+ok 1 - E3-T01 plugin declares exactly owner and monitor tools
+  ---
+  duration_ms: 1.858413
+  type: 'test'
+  ...
+# Subtest: E3-T02 owner tool unavailable without host owner proof
+ok 2 - E3-T02 owner tool unavailable without host owner proof
+  ---
+  duration_ms: 110.926962
+  type: 'test'
+  ...
+# Subtest: E3-T03 monitor tool unavailable to unconfigured agent
+ok 3 - E3-T03 monitor tool unavailable to unconfigured agent
+  ---
+  duration_ms: 95.113899
+  type: 'test'
+  ...
+# Subtest: E3-T04 model parameters contain no authority identity fields
+ok 4 - E3-T04 model parameters contain no authority identity fields
+  ---
+  duration_ms: 98.813665
+  type: 'test'
+  ...
+# Subtest: E3-T05 created session is owner-bound and target identity redacted
+ok 5 - E3-T05 created session is owner-bound and target identity redacted
+  ---
+  duration_ms: 117.241206
+  type: 'test'
+  ...
+# Subtest: E3-T06 blind Viewer prompt contains no target identity/content
+ok 6 - E3-T06 blind Viewer prompt contains no target identity/content
+  ---
+  duration_ms: 127.532556
+  type: 'test'
+  ...
+# Subtest: E3-T07 every normal Viewer provider request gets durable transport proof and accepted response
+ok 7 - E3-T07 every normal Viewer provider request gets durable transport proof and accepted response
+  ---
+  duration_ms: 139.995088
+  type: 'test'
+  ...
+# Subtest: E3-T08 provider retry creates a second physical receipt without losing logical attempt
+ok 8 - E3-T08 provider retry creates a second physical receipt without losing logical attempt
+  ---
+  duration_ms: 118.801018
+  type: 'test'
+  ...
+# Subtest: E3-T09 pre-dispatch receipt failure blocks simulated provider send
+ok 9 - E3-T09 pre-dispatch receipt failure blocks simulated provider send
+  ---
+  duration_ms: 107.590933
+  type: 'test'
+  ...
+# Subtest: E3-T10 Viewer subagent is always launched with tools disabled
+ok 10 - E3-T10 Viewer subagent is always launched with tools disabled
+  ---
+  duration_ms: 130.674583
+  type: 'test'
+  ...
+# Subtest: E3-T11 multiple Viewer steps reuse one persistent sessionKey
+ok 11 - E3-T11 multiple Viewer steps reuse one persistent sessionKey
+  ---
+  duration_ms: 141.496941
+  type: 'test'
+  ...
+# Subtest: E3-T12 Viewer generation reset transitions core to RECOVERING before another provider send
+ok 12 - E3-T12 Viewer generation reset transitions core to RECOVERING before another provider send
+  ---
+  duration_ms: 148.610285
+  type: 'test'
+  ...
+# Subtest: E3-T13 owner B cannot read or control owner A session
+ok 13 - E3-T13 owner B cannot read or control owner A session
+  ---
+  duration_ms: 119.142298
+  type: 'test'
+  ...
+# Subtest: E3-T14 Monitor B cannot read owner A AI-monitor session
+ok 14 - E3-T14 Monitor B cannot read owner A AI-monitor session
+  ---
+  duration_ms: 98.842756
+  type: 'test'
+  ...
+# Subtest: E3-T15 Monitor cannot conduct human_user session
+ok 15 - E3-T15 Monitor cannot conduct human_user session
+  ---
+  duration_ms: 108.856706
+  type: 'test'
+  ...
+# Subtest: E3-T16 Owner cannot substitute for AI Monitor conductor decision
+ok 16 - E3-T16 Owner cannot substitute for AI Monitor conductor decision
+  ---
+  duration_ms: 125.189001
+  type: 'test'
+  ...
+# Subtest: E3-T17 no_code prompt contains approved start and no code placeholder/remnant
+ok 17 - E3-T17 no_code prompt contains approved start and no code placeholder/remnant
+  ---
+  duration_ms: 0.6982
+  type: 'test'
+  ...
+# Subtest: E3-T18 uncontrolled provider request on bound Viewer session is blocked
+ok 18 - E3-T18 uncontrolled provider request on bound Viewer session is blocked
+  ---
+  duration_ms: 123.656041
+  type: 'test'
+  ...
+# Subtest: E3-T19 missing OpenClaw model hook coverage fails closed into RECOVERING
+ok 19 - E3-T19 missing OpenClaw model hook coverage fails closed into RECOVERING
+  ---
+  duration_ms: 117.190832
+  type: 'test'
+  ...
+# Subtest: E3-T20 host invocation assertion is exercised across run launch and terminal commit
+ok 20 - E3-T20 host invocation assertion is exercised across run launch and terminal commit
+  ---
+  duration_ms: 137.266186
+  type: 'test'
+  ...
+# Subtest: E3-T21 Viewer session key contains ECHO session id but no target metadata
+ok 21 - E3-T21 Viewer session key contains ECHO session id but no target metadata
+  ---
+  duration_ms: 144.628377
+  type: 'test'
+  ...
+# Subtest: E3-T22 manifest requests conversation read and both tool contracts
+ok 22 - E3-T22 manifest requests conversation read and both tool contracts
+  ---
+  duration_ms: 0.430464
+  type: 'test'
+  ...
+# Subtest: E3-T23 OpenClaw config example explicitly enables final model-request gate
+ok 23 - E3-T23 OpenClaw config example explicitly enables final model-request gate
+  ---
+  duration_ms: 0.40705
+  type: 'test'
+  ...
+# Subtest: E3-T24 integration store persists generation and active binding across reopen
+ok 24 - E3-T24 integration store persists generation and active binding across reopen
+  ---
+  duration_ms: 133.107197
+  type: 'test'
+  ...
+# Subtest: E3-T25 a second provider request after a COMPLETED transport fails closed
+ok 25 - E3-T25 a second provider request after a COMPLETED transport fails closed
+  ---
+  duration_ms: 103.967993
+  type: 'test'
+  ...
+# Subtest: E3-T26 active logical attempt and run id persist across integration-store reopen
+ok 26 - E3-T26 active logical attempt and run id persist across integration-store reopen
+  ---
+  duration_ms: 138.439632
+  type: 'test'
+  ...
+# Subtest: E3-T27 ECHO-3 package pins the audited OpenClaw compatibility range
+ok 27 - E3-T27 ECHO-3 package pins the audited OpenClaw compatibility range
+  ---
+  duration_ms: 0.39341
+  type: 'test'
+  ...
+# Subtest: E3-T28 owner-authority tool is unavailable inside the AI Monitor agent even for an owner-originated turn
+ok 28 - E3-T28 owner-authority tool is unavailable inside the AI Monitor agent even for an owner-originated turn
+  ---
+  duration_ms: 71.424693
+  type: 'test'
+  ...
+# Subtest: E3-FIX-A1 Monitor cannot run_next or collect a human_user session after access check
+ok 29 - E3-FIX-A1 Monitor cannot run_next or collect a human_user session after access check
+  ---
+  duration_ms: 120.415147
+  type: 'test'
+  ...
+# Subtest: E3-FIX-A2 unknown model callId never completes another physical transport
+ok 30 - E3-FIX-A2 unknown model callId never completes another physical transport
+  ---
+  duration_ms: 128.68121
+  type: 'test'
+  ...
+# Subtest: E3-FIX-A3 T10 support verifier rejects appended novel information
+ok 31 - E3-FIX-A3 T10 support verifier rejects appended novel information
+  ---
+  duration_ms: 0.86121
+  type: 'test'
+  ...
+# Subtest: E3-FIX-A4 recovery Resume rotates Viewer session and replays accepted blind outputs
+ok 32 - E3-FIX-A4 recovery Resume rotates Viewer session and replays accepted blind outputs
+  ---
+  duration_ms: 174.517828
+  type: 'test'
+  ...
+# Subtest: E3-FIX-A5 Telepathy T9 questions and adjunct probes are exposed only through trusted neutrality verification
+ok 33 - E3-FIX-A5 Telepathy T9 questions and adjunct probes are exposed only through trusted neutrality verification
+  ---
+  duration_ms: 228.90571
+  type: 'test'
+  ...
+# Subtest: E3-FIX-A6 first-run data directory is created before either SQLite database and tilde is expanded
+ok 34 - E3-FIX-A6 first-run data directory is created before either SQLite database and tilde is expanded
+  ---
+  duration_ms: 128.110735
+  type: 'test'
+  ...
+# Subtest: E3-FIX-A8 integration store migrates schema v1 to v3 and preserves existing bindings
+ok 35 - E3-FIX-A8 integration store migrates schema v1 to v3 and preserves existing bindings
+  ---
+  duration_ms: 15.422572
+  type: 'test'
+  ...
+# Subtest: E3-FIX-B0 integration store migrates schema v2 to v3 with legacy runtime events left PENDING
+ok 36 - E3-FIX-B0 integration store migrates schema v2 to v3 with legacy runtime events left PENDING
+  ---
+  duration_ms: 17.438436
+  type: 'test'
+  ...
+# Subtest: E3-FIX-B1 PENDING Viewer context-loss event is safely completed after restart
+ok 37 - E3-FIX-B1 PENDING Viewer context-loss event is safely completed after restart
+  ---
+  duration_ms: 107.233969
+  type: 'test'
+  ...
+# Subtest: E3-FIX-B2 Resume saga completes after crash between Session Core resume and Integration Store commit
+ok 38 - E3-FIX-B2 Resume saga completes after crash between Session Core resume and Integration Store commit
+  ---
+  duration_ms: 113.798429
+  type: 'test'
+  ...
+# Subtest: E3-FIX-C1 pending Viewer context-loss after Core RECOVERING is reconciled before Resume and survives a second restart
+ok 39 - E3-FIX-C1 pending Viewer context-loss after Core RECOVERING is reconciled before Resume and survives a second restart
+  ---
+  duration_ms: 120.144821
+  type: 'test'
+  ...
+# Subtest: E3-FIX-A7 Viewer prompt contains canonical methodology, not only ECHO markers
+ok 40 - E3-FIX-A7 Viewer prompt contains canonical methodology, not only ECHO markers
+  ---
+  duration_ms: 1.444712
+  type: 'test'
+  ...
+# Subtest: E3-FIX-A7b RV Lite Prompt 4 excludes the Reveal boundary section in both PL and EN
+ok 41 - E3-FIX-A7b RV Lite Prompt 4 excludes the Reveal boundary section in both PL and EN
+  ---
+  duration_ms: 0.695667
+  type: 'test'
+  ...
+# Subtest: E3-FIX-E2E all four protocols complete under both conductors and both tasking modes
+    # Subtest: rcp / human_user / neutral_code
+    ok 1 - rcp / human_user / neutral_code
+      ---
+      duration_ms: 161.974955
+      type: 'test'
+      ...
+    # Subtest: rcp / human_user / no_code
+    ok 2 - rcp / human_user / no_code
+      ---
+      duration_ms: 193.903957
+      type: 'test'
+      ...
+    # Subtest: rcp / ai_monitor / neutral_code
+    ok 3 - rcp / ai_monitor / neutral_code
+      ---
+      duration_ms: 203.516814
+      type: 'test'
+      ...
+    # Subtest: rcp / ai_monitor / no_code
+    ok 4 - rcp / ai_monitor / no_code
+      ---
+      duration_ms: 221.068907
+      type: 'test'
+      ...
+    # Subtest: rv-lite-core / human_user / neutral_code
+    ok 5 - rv-lite-core / human_user / neutral_code
+      ---
+      duration_ms: 155.826265
+      type: 'test'
+      ...
+    # Subtest: rv-lite-core / human_user / no_code
+    ok 6 - rv-lite-core / human_user / no_code
+      ---
+      duration_ms: 170.227634
+      type: 'test'
+      ...
+    # Subtest: rv-lite-core / ai_monitor / neutral_code
+    ok 7 - rv-lite-core / ai_monitor / neutral_code
+      ---
+      duration_ms: 146.021972
+      type: 'test'
+      ...
+    # Subtest: rv-lite-core / ai_monitor / no_code
+    ok 8 - rv-lite-core / ai_monitor / no_code
+      ---
+      duration_ms: 164.191397
+      type: 'test'
+      ...
+    # Subtest: rv-lite-extended / human_user / neutral_code
+    ok 9 - rv-lite-extended / human_user / neutral_code
+      ---
+      duration_ms: 157.463618
+      type: 'test'
+      ...
+    # Subtest: rv-lite-extended / human_user / no_code
+    ok 10 - rv-lite-extended / human_user / no_code
+      ---
+      duration_ms: 178.763527
+      type: 'test'
+      ...
+    # Subtest: rv-lite-extended / ai_monitor / neutral_code
+    ok 11 - rv-lite-extended / ai_monitor / neutral_code
+      ---
+      duration_ms: 165.353802
+      type: 'test'
+      ...
+    # Subtest: rv-lite-extended / ai_monitor / no_code
+    ok 12 - rv-lite-extended / ai_monitor / no_code
+      ---
+      duration_ms: 134.658546
+      type: 'test'
+      ...
+    # Subtest: telepathy / human_user / neutral_code
+    ok 13 - telepathy / human_user / neutral_code
+      ---
+      duration_ms: 234.762757
+      type: 'test'
+      ...
+    # Subtest: telepathy / human_user / no_code
+    ok 14 - telepathy / human_user / no_code
+      ---
+      duration_ms: 256.520036
+      type: 'test'
+      ...
+    # Subtest: telepathy / ai_monitor / neutral_code
+    ok 15 - telepathy / ai_monitor / neutral_code
+      ---
+      duration_ms: 253.078397
+      type: 'test'
+      ...
+    # Subtest: telepathy / ai_monitor / no_code
+    ok 16 - telepathy / ai_monitor / no_code
+      ---
+      duration_ms: 255.852531
+      type: 'test'
+      ...
+    1..16
+ok 42 - E3-FIX-E2E all four protocols complete under both conductors and both tasking modes
+  ---
+  duration_ms: 3055.76563
+  type: 'test'
+  ...
+1..42
+# tests 58
+# suites 0
+# pass 58
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 7222.273477
+
+=== echo4-installer.test.mjs ===
+TAP version 13
+# Subtest: E4-T01 supported Node policy rejects Node 22 and accepts 24.16+/26.1+
+ok 1 - E4-T01 supported Node policy rejects Node 22 and accepts 24.16+/26.1+
+  ---
+  duration_ms: 1.701791
+  type: 'test'
+  ...
+# Subtest: E4-T02 OpenClaw compatibility remains pinned to 2026.11 line
+ok 2 - E4-T02 OpenClaw compatibility remains pinned to 2026.11 line
+  ---
+  duration_ms: 0.285271
+  type: 'test'
+  ...
+# Subtest: E4-T03 preflight validates config and plugin manifest
+ok 3 - E4-T03 preflight validates config and plugin manifest
+  ---
+  duration_ms: 107.194965
+  type: 'test'
+  ...
+# Subtest: E4-T04 preflight can require a live Gateway RPC
+ok 4 - E4-T04 preflight can require a live Gateway RPC
+  ---
+  duration_ms: 128.186194
+  type: 'test'
+  ...
+# Subtest: E4-T05 preflight fails closed when Gateway RPC is required but unavailable
+ok 5 - E4-T05 preflight fails closed when Gateway RPC is required but unavailable
+  ---
+  duration_ms: 132.773989
+  type: 'test'
+  ...
+# Subtest: E4-T06 plan detects clean install
+ok 6 - E4-T06 plan detects clean install
+  ---
+  duration_ms: 210.866391
+  type: 'test'
+  ...
+# Subtest: E4-T07 plan detects an existing Monitor workspace conflict
+ok 7 - E4-T07 plan detects an existing Monitor workspace conflict
+  ---
+  duration_ms: 216.865389
+  type: 'test'
+  ...
+# Subtest: E4-T08 clean local-link install configures plugin and workspaces
+ok 8 - E4-T08 clean local-link install configures plugin and workspaces
+  ---
+  duration_ms: 1681.70036
+  type: 'test'
+  ...
+# Subtest: E4-T09 owner tool is added through alsoAllow when main has no allowlist
+ok 9 - E4-T09 owner tool is added through alsoAllow when main has no allowlist
+  ---
+  duration_ms: 1601.320086
+  type: 'test'
+  ...
+# Subtest: E4-T10 owner tool is merged into an existing main allowlist
+ok 10 - E4-T10 owner tool is merged into an existing main allowlist
+  ---
+  duration_ms: 1532.16909
+  type: 'test'
+  ...
+# Subtest: E4-T11 Monitor receives only echo_monitor_session and Viewer denies all tools
+ok 11 - E4-T11 Monitor receives only echo_monitor_session and Viewer denies all tools
+  ---
+  duration_ms: 1638.808095
+  type: 'test'
+  ...
+# Subtest: E4-T12 installer records a verified config backup before plugin install
+ok 12 - E4-T12 installer records a verified config backup before plugin install
+  ---
+  duration_ms: 1635.802923
+  type: 'test'
+  ...
+# Subtest: E4-T13 runtime registration check requires loaded plugin identity, both tools and all typed transport hooks
+ok 13 - E4-T13 runtime registration check requires loaded plugin identity, both tools and all typed transport hooks
+  ---
+  duration_ms: 0.501561
+  type: 'test'
+  ...
+# Subtest: E4-T14 installer refuses to replace an already tracked plugin automatically
+ok 14 - E4-T14 installer refuses to replace an already tracked plugin automatically
+  ---
+  duration_ms: 315.163028
+  type: 'test'
+  ...
+# Subtest: E4-T15 conflicts abort before plugin installation unless explicitly forced
+ok 15 - E4-T15 conflicts abort before plugin installation unless explicitly forced
+  ---
+  duration_ms: 323.684329
+  type: 'test'
+  ...
+# Subtest: E4-T16 forced workspace replacement is backed up transactionally
+ok 16 - E4-T16 forced workspace replacement is backed up transactionally
+  ---
+  duration_ms: 1676.244993
+  type: 'test'
+  ...
+# Subtest: E4-T17 failed post-install validation rolls back plugin and authored config
+ok 17 - E4-T17 failed post-install validation rolls back plugin and authored config
+  ---
+  duration_ms: 2050.97795
+  type: 'test'
+  ...
+# Subtest: E4-T18 rollback removes workspace files created by a failed install
+ok 18 - E4-T18 rollback removes workspace files created by a failed install
+  ---
+  duration_ms: 2116.100605
+  type: 'test'
+  ...
+# Subtest: E4-T19 git install mode uses the pinned GitHub source when requested
+ok 19 - E4-T19 git install mode uses the pinned GitHub source when requested
+  ---
+  duration_ms: 1586.428078
+  type: 'test'
+  ...
+# Subtest: E4-T20 installer does not require a Gateway to be already running
+ok 20 - E4-T20 installer does not require a Gateway to be already running
+  ---
+  duration_ms: 1676.1032
+  type: 'test'
+  ...
+1..20
+# tests 20
+# suites 0
+# pass 20
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 18700.131894
+
+=== echo4-installer-host1.test.mjs ===
+TAP version 13
+# (node:138928) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: E4-T21 installation never invokes gateway restart implicitly
+ok 1 - E4-T21 installation never invokes gateway restart implicitly
+  ---
+  duration_ms: 1652.091093
+  type: 'test'
+  ...
+# Subtest: E4-T22 package declares the deliberately narrow ECHO-4 validated Node host range
+ok 2 - E4-T22 package declares the deliberately narrow ECHO-4 validated Node host range
+  ---
+  duration_ms: 0.207286
+  type: 'test'
+  ...
+# Subtest: E4-T23 a completed installation can be explicitly rolled back from its transaction record
+ok 3 - E4-T23 a completed installation can be explicitly rolled back from its transaction record
+  ---
+  duration_ms: 2397.302023
+  type: 'test'
+  ...
+# Subtest: E4-T24 git installation refuses an unpinned source
+ok 4 - E4-T24 git installation refuses an unpinned source
+  ---
+  duration_ms: 0.619705
+  type: 'test'
+  ...
+# Subtest: E4-T25 host self-test requires the owner tool policy as well as Monitor and Viewer policies
+ok 5 - E4-T25 host self-test requires the owner tool policy as well as Monitor and Viewer policies
+  ---
+  duration_ms: 434.985537
+  type: 'test'
+  ...
+# Subtest: E4-T26 host self-test accepts owner tool through alsoAllow
+ok 6 - E4-T26 host self-test accepts owner tool through alsoAllow
+  ---
+  duration_ms: 446.94428
+  type: 'test'
+  ...
+# Subtest: E4-T27 installer requires explicit capability consent before any mutation
+ok 7 - E4-T27 installer requires explicit capability consent before any mutation
+  ---
+  duration_ms: 0.534248
+  type: 'test'
+  ...
+# Subtest: E4-T28 local and Git installs pass both source acknowledgement and capability consent to OpenClaw
+ok 8 - E4-T28 local and Git installs pass both source acknowledgement and capability consent to OpenClaw
+  ---
+  duration_ms: 3207.371325
+  type: 'test'
+  ...
+# Subtest: E4-T29 preflight validates the built plugin entry from the project root
+ok 9 - E4-T29 preflight validates the built plugin entry from the project root
+  ---
+  duration_ms: 95.544972
+  type: 'test'
+  ...
+# Subtest: E4-T30 reachable Gateway makes plugin reload a required install gate
+ok 10 - E4-T30 reachable Gateway makes plugin reload a required install gate
+  ---
+  duration_ms: 2069.981634
+  type: 'test'
+  ...
+1..10
+# tests 10
+# suites 0
+# pass 10
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 10368.142436
+
+=== echo4-installer-host2.test.mjs ===
+TAP version 13
+# (node:126027) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: E4-T31 manual rollback restores pre-existing ECHO config after uninstall
+ok 1 - E4-T31 manual rollback restores pre-existing ECHO config after uninstall
+  ---
+  duration_ms: 2219.33055
+  type: 'test'
+  ...
+# Subtest: E4-T32 host self-test applies a real Gateway plugin reload gate before runtime inspection
+ok 2 - E4-T32 host self-test applies a real Gateway plugin reload gate before runtime inspection
+  ---
+  duration_ms: 440.519816
+  type: 'test'
+  ...
+# Subtest: E4-T33 existing incompatible Monitor or Viewer policy is a plan conflict, not silently overwritten
+ok 3 - E4-T33 existing incompatible Monitor or Viewer policy is a plan conflict, not silently overwritten
+  ---
+  duration_ms: 193.008206
+  type: 'test'
+  ...
+# Subtest: E4-T34 failed workspace conflict does not create or modify the destination directory
+ok 4 - E4-T34 failed workspace conflict does not create or modify the destination directory
+  ---
+  duration_ms: 1167.104543
+  type: 'test'
+  ...
+# Subtest: E4-T35 existing incompatible plugin hook policy is detected before installation
+ok 5 - E4-T35 existing incompatible plugin hook policy is detected before installation
+  ---
+  duration_ms: 200.458268
+  type: 'test'
+  ...
+# Subtest: E4-T36 plugin inventory read failure is fail-closed before mutation
+ok 6 - E4-T36 plugin inventory read failure is fail-closed before mutation
+  ---
+  duration_ms: 26.81638
+  type: 'test'
+  ...
+# Subtest: E4-T37 config read failure is fail-closed before plugin installation
+ok 7 - E4-T37 config read failure is fail-closed before plugin installation
+  ---
+  duration_ms: 315.975678
+  type: 'test'
+  ...
+# Subtest: E4-T38 failed config restore reports ROLLBACK_INCOMPLETE
+ok 8 - E4-T38 failed config restore reports ROLLBACK_INCOMPLETE
+  ---
+  duration_ms: 2214.747101
+  type: 'test'
+  ...
+# Subtest: E4-T39 manual rollback blocks later user configuration and workspace edits
+ok 9 - E4-T39 manual rollback blocks later user configuration and workspace edits
+  ---
+  duration_ms: 1703.53735
+  type: 'test'
+  ...
+# Subtest: E4-T40 backup paths are unique by role and full workspace path
+ok 10 - E4-T40 backup paths are unique by role and full workspace path
+  ---
+  duration_ms: 2195.025199
+  type: 'test'
+  ...
+# Subtest: HOST policy blocks installation even with force-conflicts and preserves explicit deny
+ok 11 - HOST policy blocks installation even with force-conflicts and preserves explicit deny
+  ---
+  duration_ms: 324.544266
+  type: 'test'
+  ...
+# Subtest: HOST install success without registration fails before authoring agent config
+ok 12 - HOST install success without registration fails before authoring agent config
+  ---
+  duration_ms: 924.573351
+  type: 'test'
+  ...
+# Subtest: HOST reachable Gateway without loaded runtime confirmation cannot install successfully
+ok 13 - HOST reachable Gateway without loaded runtime confirmation cannot install successfully
+  ---
+  duration_ms: 1983.184735
+  type: 'test'
+  ...
+# Subtest: HOST diagnose detects unregistered plugin without any config mutation or reload
+ok 14 - HOST diagnose detects unregistered plugin without any config mutation or reload
+  ---
+  duration_ms: 400.654503
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 14369.568983
+
+=== echo4-installer-host3a.test.mjs ===
+TAP version 13
+# (node:142715) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: E4-T41 runtime diagnostic text cannot masquerade as tool or hook registration
+ok 1 - E4-T41 runtime diagnostic text cannot masquerade as tool or hook registration
+  ---
+  duration_ms: 1.195554
+  type: 'test'
+  ...
+# Subtest: E4-T42 live smoke proof rejects wrong protocol conductor tasking and unbound transport
+ok 2 - E4-T42 live smoke proof rejects wrong protocol conductor tasking and unbound transport
+  ---
+  duration_ms: 25.510687
+  type: 'test'
+  ...
+# Subtest: E4-T43 SIGKILL after plugin installation is reconciled from durable install intent
+ok 3 - E4-T43 SIGKILL after plugin installation is reconciled from durable install intent
+  ---
+  duration_ms: 1805.814042
+  type: 'test'
+  ...
+# Subtest: E4-T44 overlapping Monitor and Viewer workspaces are rejected before plugin mutation
+ok 4 - E4-T44 overlapping Monitor and Viewer workspaces are rejected before plugin mutation
+  ---
+  duration_ms: 1.132061
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1898.131114
+
+=== echo4-installer-host3b.test.mjs ===
+TAP version 13
+# (node:143338) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: E4-T45 generic backend not-found error is not mistaken for a missing config key
+ok 1 - E4-T45 generic backend not-found error is not mistaken for a missing config key
+  ---
+  duration_ms: 37.281152
+  type: 'test'
+  ...
+# Subtest: E4-T46 live smoke proof rejects impossible transport chronology
+ok 2 - E4-T46 live smoke proof rejects impossible transport chronology
+  ---
+  duration_ms: 15.740617
+  type: 'test'
+  ...
+# Subtest: E4-T47 automatic rollback preserves a concurrent workspace edit and reports blocked rollback
+ok 3 - E4-T47 automatic rollback preserves a concurrent workspace edit and reports blocked rollback
+  ---
+  duration_ms: 3022.32875
+  type: 'test'
+  ...
+# Subtest: E4-T48 automatic rollback preserves a concurrent config edit and reports blocked rollback
+ok 4 - E4-T48 automatic rollback preserves a concurrent config edit and reports blocked rollback
+  ---
+  duration_ms: 3383.360774
+  type: 'test'
+  ...
+# Subtest: E4-T49 runtime inspection follows OpenClaw 2026.11 structured toolNames/typedHooks and rejects unloaded or non-imported plugins
+ok 5 - E4-T49 runtime inspection follows OpenClaw 2026.11 structured toolNames/typedHooks and rejects unloaded or non-imported plugins
+  ---
+  duration_ms: 0.823335
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6530.884807
+
+=== echo4-audit-regressions.test.mjs ===
+TAP version 13
+# (node:120563) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: E4-FIX-R01 A1 plugin inventory read failure is fail-closed before mutation
+ok 1 - E4-FIX-R01 A1 plugin inventory read failure is fail-closed before mutation
+  ---
+  duration_ms: 51.019782
+  type: 'test'
+  ...
+# Subtest: E4-FIX-R02 A1 config read failure is fail-closed before plugin installation
+ok 2 - E4-FIX-R02 A1 config read failure is fail-closed before plugin installation
+  ---
+  duration_ms: 359.751149
+  type: 'test'
+  ...
+# Subtest: E4-FIX-R03 A2 failed config restore produces ROLLBACK_INCOMPLETE
+ok 3 - E4-FIX-R03 A2 failed config restore produces ROLLBACK_INCOMPLETE
+  ---
+  duration_ms: 2249.892824
+  type: 'test'
+  ...
+# Subtest: E4-FIX-R04 A3 rollback blocks later user config and workspace edits
+ok 4 - E4-FIX-R04 A3 rollback blocks later user config and workspace edits
+  ---
+  duration_ms: 1733.476099
+  type: 'test'
+  ...
+# Subtest: E4-FIX-R05 A4 backup paths are role/path unique for equal workspace basenames
+ok 5 - E4-FIX-R05 A4 backup paths are role/path unique for equal workspace basenames
+  ---
+  duration_ms: 2208.284149
+  type: 'test'
+  ...
+# Subtest: E4-FIX-R06 A5 runtime inspection rejects diagnostic text masquerading as registrations
+ok 6 - E4-FIX-R06 A5 runtime inspection rejects diagnostic text masquerading as registrations
+  ---
+  duration_ms: 0.186595
+  type: 'test'
+  ...
+# Subtest: E4-FIX-R07 A6 strict smoke proof rejects mismatched session and unbound transport
+ok 7 - E4-FIX-R07 A6 strict smoke proof rejects mismatched session and unbound transport
+  ---
+  duration_ms: 13.233692
+  type: 'test'
+  ...
+# Subtest: E4-FIX-R08 A7 pending install intent is reconciled after SIGKILL and rolled back
+ok 8 - E4-FIX-R08 A7 pending install intent is reconciled after SIGKILL and rolled back
+  ---
+  duration_ms: 1634.943328
+  type: 'test'
+  ...
+# Subtest: E4-FIX-R09 overlapping Monitor and Viewer workspaces are rejected before plugin mutation
+ok 9 - E4-FIX-R09 overlapping Monitor and Viewer workspaces are rejected before plugin mutation
+  ---
+  duration_ms: 0.708506
+  type: 'test'
+  ...
+# Subtest: E4-FIX-R10 generic backend not-found error is not mistaken for a missing config key
+ok 10 - E4-FIX-R10 generic backend not-found error is not mistaken for a missing config key
+  ---
+  duration_ms: 28.820936
+  type: 'test'
+  ...
+# Subtest: E4-FIX-R11 strict smoke proof rejects impossible transport chronology
+ok 11 - E4-FIX-R11 strict smoke proof rejects impossible transport chronology
+  ---
+  duration_ms: 17.313777
+  type: 'test'
+  ...
+# Subtest: E4-FIX-R12 automatic rollback preserves a concurrent workspace edit
+ok 12 - E4-FIX-R12 automatic rollback preserves a concurrent workspace edit
+  ---
+  duration_ms: 3014.776119
+  type: 'test'
+  ...
+# Subtest: E4-FIX-R13 automatic rollback preserves a concurrent config edit
+ok 13 - E4-FIX-R13 automatic rollback preserves a concurrent config edit
+  ---
+  duration_ms: 2938.884316
+  type: 'test'
+  ...
+# Subtest: E4-FIX-R14 runtime inspection follows OpenClaw 2026.11 toolNames/typedHooks structure
+ok 14 - E4-FIX-R14 runtime inspection follows OpenClaw 2026.11 toolNames/typedHooks structure
+  ---
+  duration_ms: 0.588137
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 14323.84568
+
+=== echo4-windows-cli.test.mjs ===
+TAP version 13
+# Subtest: Windows npm shim resolves to declared JS entry without shell
+ok 1 - Windows npm shim resolves to declared JS entry without shell
+  ---
+  duration_ms: 5.418215
+  type: 'test'
+  ...
+# Subtest: Windows rejects unrecognized shim and missing CLI
+ok 2 - Windows rejects unrecognized shim and missing CLI
+  ---
+  duration_ms: 2.054692
+  type: 'test'
+  ...
+# Subtest: Windows npm bin cannot escape package
+ok 3 - Windows npm bin cannot escape package
+  ---
+  duration_ms: 1.601283
+  type: 'test'
+  ...
+# Subtest: JS CLI receives exact arguments including shell metacharacters and JSON
+ok 4 - JS CLI receives exact arguments including shell metacharacters and JSON
+  ---
+  duration_ms: 30.426971
+  type: 'test'
+  ...
+# Subtest: failed version command cannot pass with plausible version in stdout
+ok 5 - failed version command cannot pass with plausible version in stdout
+  ---
+  duration_ms: 31.790334
+  type: 'test'
+  ...
+# Subtest: missing executable gets actionable diagnostic rather than unavailable version
+ok 6 - missing executable gets actionable diagnostic rather than unavailable version
+  ---
+  duration_ms: 2.545536
+  type: 'test'
+  ...
+# Subtest: local SDK is linked to exact host package; existing dependencies are not overwritten
+ok 7 - local SDK is linked to exact host package; existing dependencies are not overwritten
+  ---
+  duration_ms: 54.529931
+  type: 'test'
+  ...
+# Subtest: Windows npm CLI shim preserves exact arguments
+ok 8 - Windows npm CLI shim preserves exact arguments
+  ---
+  duration_ms: 28.503614
+  type: 'test'
+  ...
+# Subtest: Windows npm default falls back to APPDATA npm prefix when PATH is incomplete
+ok 9 - Windows npm default falls back to APPDATA npm prefix when PATH is incomplete
+  ---
+  duration_ms: 1.597117
+  type: 'test'
+  ...
+# Subtest: installer refuses to create dependency links inside the host npm package
+ok 10 - installer refuses to create dependency links inside the host npm package
+  ---
+  duration_ms: 1.10473
+  type: 'test'
+  ...
+# Subtest: npm-host end-to-end installer uses host SDK and registers plugin without touching manual copy
+ok 11 - npm-host end-to-end installer uses host SDK and registers plugin without touching manual copy
+  ---
+  duration_ms: 2778.209636
+  type: 'test'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2993.020588
+
+=== echo4-rc5-review.test.mjs ===
+TAP version 13
+# Subtest: RC5-A1 rejects physical workspace aliases, including missing descendants, before mutation
+ok 1 - RC5-A1 rejects physical workspace aliases, including missing descendants, before mutation
+  ---
+  duration_ms: 924.865129
+  type: 'test'
+  ...
+# Subtest: RC5-A2 owner deny takes precedence in plan, installation, self-test and diagnose
+ok 2 - RC5-A2 owner deny takes precedence in plan, installation, self-test and diagnose
+  ---
+  duration_ms: 2698.310492
+  type: 'test'
+  ...
+# Subtest: RC6-A1 refuses file symlinks, dangling symlinks, hardlinks and non-regular workspace files before mutation
+ok 3 - RC6-A1 refuses file symlinks, dangling symlinks, hardlinks and non-regular workspace files before mutation
+  ---
+  duration_ms: 955.202193
+  type: 'test'
+  ...
+# Subtest: RC6-A1 rollback never writes through a replacement hardlink even with force
+ok 4 - RC6-A1 rollback never writes through a replacement hardlink even with force
+  ---
+  duration_ms: 2181.258445
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6820.081046
+
+TOTAL 216/216 PASS
