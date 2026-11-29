@@ -26,7 +26,7 @@ Includes native plugin integration, trusted owner/Monitor surfaces, persistent t
 
 ## ECHO-4 - installation and end-to-end release
 
-Implementation candidate 0.4.0-rc.4 after GPT-6.2 installer/security hardening.
+Implementation candidate 0.4.0-rc.5 after the native Windows/npm host diagnostic; independent offline audit and real H1–H6 remain required.
 
 Implemented offline scope:
 

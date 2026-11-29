@@ -1,9 +1,12 @@
-candidate=0.4.0-rc.4
+candidate=0.4.0-rc.6
 openclaw_cli_present=no
 local_node=v22.16.0
+platform=linux
 echo4_validated_node_profile=>=24.16.0 <25 || >=26.1.0 <27
-target_openclaw=2026.11.7
-real_gateway_smoke=NOT_RUN_ECHO4_GATE
-real_provider_smoke=NOT_RUN_ECHO4_GATE
-real_full_session=NOT_RUN_ECHO4_GATE
-reason=Build container does not provide the required real OpenClaw CLI/Gateway host. H1-H6 require a supported real host.
+target_openclaw_build=2026.11.7
+reported_real_host=Windows native, Node 26.13.1, OpenClaw 2026.11.12, RC4 registration failed
+real_gateway_smoke=NOT_RUN_RC6
+real_provider_smoke=NOT_RUN_RC6
+real_full_session=NOT_RUN_RC6
+windows_ci=NOT_RUN_RC6
+reason=Actual OpenClaw and supported Node runtime not present in build container.

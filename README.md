@@ -128,7 +128,7 @@ ECHO-CLAW/
 ## Requirements
 
 - ECHO-4 validated host range: Node.js **24.16.0+ on 24.x, or 26.1.0+ on 26.x**. OpenClaw currently also accepts Node 27 as a development line, but ECHO rejects it until that line is explicitly audited with this plugin
-- OpenClaw **2026.11.7** for the pinned ECHO-3/ECHO-4 compatibility target
+- OpenClaw `>=2026.11.7 <2026.12.0`; original pinned SDK/build target 2026.11.7
 - no production npm dependencies for the host-independent Session Core
 
 ## Verify the clean source
@@ -144,6 +144,17 @@ npm run verify:package
 The accepted ECHO-3 suite remains intact, including the 16-scenario protocol/conductor/tasking matrix. ECHO-4 adds a separate installer/release suite covering supported-runtime preflight, plugin validation, conflict detection, config backup, workspace backup, local-link/Git installation, runtime registration checks, automatic rollback and explicit transaction rollback. These offline tests do **not** replace the real Gateway/provider gate.
 
 ECHO-4 deliberately does not auto-consent to third-party plugin capabilities. Before installation, review `openclaw.plugin.json`; the installer then requires an explicit `--accept-capabilities` flag. This is separate from `--force`, which acknowledges a local/Git source.
+
+## Install the RC5 candidate
+
+Extract or clone this repository into a stable, independent directory (not inside OpenClaw's own `node_modules`). From a separate terminal in the same OS/profile as the active Gateway, review `openclaw.plugin.json`, then explicitly consent:
+
+```powershell
+node .\installer\echo4-install.mjs install --source local-link --accept-capabilities --json
+node .\installer\echo4-install.mjs diagnose --json
+```
+
+On Linux/macOS/WSL use `./installer/echo4-install.mjs` instead. A Windows PowerShell wrapper is also available: `./installer/install-echo4.ps1 -AcceptCapabilities`. The installer discovers native npm CLI shims without `shell: true`, prepares the matching host SDK link in the checkout when needed, and uses the official OpenClaw plugin install command. Do not copy plugin files into the host package. If a Gateway is offline, a recorded install is not a runtime PASS. See the [English host guide](docs/openclaw/ECHO_4_HOST_COMPATIBILITY_EN.md) and [Polish installation guide](docs/openclaw/ECHO_4_INSTALLATION_PL.md).
 
 ## OpenClaw integration status
 
@@ -212,4 +223,4 @@ https://www.amazon.co.uk/dp/B0GHLX7J7D
 
 See `docs/ROADMAP.md`.
 
-The current implementation stage is **ECHO-4 0.4.0-rc.4: installer/security hardening candidate after the GPT-6.2 audit**. ECHO-3 0.3.4 is accepted offline. The ECHO-4 offline suite currently passes **196/196 tests** (76 ECHO-2, 57 ECHO-3 including 16 full-session scenarios, and 63 ECHO-4 including 14 focused GPT-6.2 regressions). Final ECHO-4 PASS still requires H1-H6 installation and live Gateway/provider evidence on a supported OpenClaw 2026.11.7 host.
+The current candidate is **ECHO-4 0.4.0-rc.6 (native Windows host compatibility)**. The prior ECHO-3 0.3.4 is accepted offline. RC6 retains RC5 fixes for the reported native Windows/npm CLI discovery and unregistered plugin failure. RC6 additionally rejects physical workspace overlap and explicit owner-tool denial. See `docs/openclaw/ECHO_4_HOST_COMPATIBILITY_EN.md` and the RC5/RC6 audit evidence. Final PASS requires the real host H1-H6 gates, including an actual authorized owner invocation and provider transport. The supported range remains OpenClaw `>=2026.11.7 <2026.12.0`; 2026.11.7 is the original pinned SDK/build target, not a claim that every later release has been live-validated.

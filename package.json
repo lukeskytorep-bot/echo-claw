@@ -1,6 +1,6 @@
 {
   "name": "@presence-beyond-form/echo-claw",
-  "version": "0.4.0-rc.4",
+  "version": "0.4.0-rc.6",
   "private": true,
   "type": "module",
   "description": "ECHO-CLAW ECHO-4 release candidate: durable Session Core, native OpenClaw integration, installer and real-host validation gates.",
@@ -17,6 +17,7 @@
     "test:echo2": "node tools/run-tests.mjs --scope=echo2",
     "test:echo4": "node tools/run-tests.mjs --scope=echo4",
     "echo4:preflight": "node installer/echo4-install.mjs preflight --require-gateway --json",
+    "echo4:diagnose": "node installer/echo4-install.mjs diagnose --json",
     "echo4:plan": "node installer/echo4-install.mjs plan --json",
     "echo4:self-test": "node installer/echo4-host-self-test.mjs"
   },

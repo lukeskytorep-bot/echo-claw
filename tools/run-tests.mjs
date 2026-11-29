@@ -19,6 +19,8 @@ const groups = {
     'tests/echo4-installer-host3a.test.mjs',
     'tests/echo4-installer-host3b.test.mjs',
     'tests/echo4-audit-regressions.test.mjs',
+    'tests/echo4-windows-cli.test.mjs',
+    'tests/echo4-rc5-review.test.mjs',
   ],
 };
 

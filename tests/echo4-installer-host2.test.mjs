@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { preflight, buildPlan, install, rollbackTransaction } from '../installer/echo4-install.mjs';
+import { preflight, buildPlan, install, rollbackTransaction, diagnose } from '../installer/echo4-install.mjs';
 import { supportedNodeVersion, supportedOpenClawVersion, assertRuntimeRegistration, readConfigPath, readJson } from '../installer/host-ops.mjs';
 import { verifySessionEvidence } from '../installer/echo4-live-gateway-smoke.mjs';
 
@@ -18,7 +18,7 @@ function withFake(file, fn){ const old=process.env.FAKE_OPENCLAW_STATE; process.
 function readState(file){return JSON.parse(fs.readFileSync(file,'utf8'));}
 
 
-test('E4-T31 manual rollback restores pre-existing ECHO config after uninstall',()=>{ const d=tmp(), prior={enabled:false,config:{dataDir:path.join(d,'data'),ownerAgentId:'main',customLegacy:'preserve-me'}}; const f=stateFile(d,{config:{plugins:{entries:{'echo-claw':prior},allow:['other'],deny:['blocked']},agents:{entries:{main:{tools:{allow:['read']}}}}}}); const r=withFake(f,()=>install({command:fake,acceptCapabilities:true,nodeVersion:'24.22.1',monitorWorkspace:path.join(d,'m'),viewerWorkspace:path.join(d,'v'),dataDir:path.join(d,'data'),transactionRoot:path.join(d,'tx')})); withFake(f,()=>rollbackTransaction({command:fake,transactionDir:r.transactionDir})); const st=readState(f); assert.deepEqual(st.config.plugins.entries['echo-claw'],prior); assert.deepEqual(st.config.plugins.allow,['other']); assert.deepEqual(st.config.plugins.deny,['blocked']); });
+test('E4-T31 manual rollback restores pre-existing ECHO config after uninstall',()=>{ const d=tmp(), prior={enabled:true,config:{dataDir:path.join(d,'data'),ownerAgentId:'main',customLegacy:'preserve-me'}}; const f=stateFile(d,{config:{plugins:{entries:{'echo-claw':prior},allow:['other'],deny:['blocked']},agents:{entries:{main:{tools:{allow:['read']}}}}}}); const r=withFake(f,()=>install({command:fake,acceptCapabilities:true,nodeVersion:'24.22.1',monitorWorkspace:path.join(d,'m'),viewerWorkspace:path.join(d,'v'),dataDir:path.join(d,'data'),transactionRoot:path.join(d,'tx')})); withFake(f,()=>rollbackTransaction({command:fake,transactionDir:r.transactionDir})); const st=readState(f); assert.deepEqual(st.config.plugins.entries['echo-claw'],prior); assert.deepEqual(st.config.plugins.allow,['other']); assert.deepEqual(st.config.plugins.deny,['blocked']); });
 
 test('E4-T32 host self-test applies a real Gateway plugin reload gate before runtime inspection',()=>{ const d=tmp(), f=stateFile(d,{gateway:true,installed:true,config:{plugins:{entries:{'echo-claw':{hooks:{allowModelRequest:true,allowConversationAccess:true,allowPromptModification:true},config:{ownerAgentId:'main',monitorAgentId:'echo-monitor',viewerAgentId:'echo-viewer'}}}},agents:{entries:{'echo-monitor':{tools:{allow:['echo_monitor_session']}},'echo-viewer':{tools:{deny:['*']}},main:{tools:{alsoAllow:['echo_owner_session']}}}}}}); const r=spawnSync(process.execPath,[path.join(root,'installer','echo4-host-self-test.mjs')],{env:{...process.env,ECHO_OPENCLAW_BIN:fake,FAKE_OPENCLAW_STATE:f},encoding:'utf8'}); assert.notEqual(r.stdout.trim(),''); const report=JSON.parse(r.stdout); assert.equal(report.checks.find(x=>x.id==='gateway-plugin-reload').ok,true); const commands=readState(f).commands; const reloadIndex=commands.findIndex(a=>a[0]==='plugins'&&a[1]==='reload'); const inspectIndex=commands.findIndex(a=>a[0]==='plugins'&&a[1]==='inspect'); assert.ok(reloadIndex>=0&&inspectIndex>reloadIndex); assert.ok(commands[reloadIndex].includes('--wait')); assert.ok(commands[reloadIndex].includes('--json')); });
 
@@ -68,3 +68,29 @@ test('E4-T40 backup paths are unique by role and full workspace path',()=>{
   const rb=withFake(f,()=>rollbackTransaction({command:fake,transactionDir:r.transactionDir})); assert.equal(rb.ok,true); assert.equal(fs.readFileSync(path.join(m,'AGENTS.md'),'utf8'),'MONITOR ORIGINAL'); assert.equal(fs.readFileSync(path.join(v,'AGENTS.md'),'utf8'),'VIEWER ORIGINAL');
 });
 
+
+test('HOST policy blocks installation even with force-conflicts and preserves explicit deny',()=>{
+  const d=tmp(),f=stateFile(d,{config:{plugins:{deny:['echo-claw'],entries:{'echo-claw':{enabled:false}}}}});
+  assert.throws(()=>withFake(f,()=>install({command:fake,acceptCapabilities:true,forceConflicts:true,nodeVersion:'26.13.1',monitorWorkspace:path.join(d,'m'),viewerWorkspace:path.join(d,'v'),dataDir:path.join(d,'data'),transactionRoot:path.join(d,'tx')})),{code:'PLUGIN_POLICY_BLOCKED'});
+  const st=readState(f);assert.deepEqual(st.config.plugins.deny,['echo-claw']);assert.equal(st.installed,false);
+});
+
+
+test('HOST install success without registration fails before authoring agent config',()=>{
+  const d=tmp(),f=stateFile(d,{installNoRegistration:true});
+  assert.throws(()=>withFake(f,()=>install({command:fake,acceptCapabilities:true,nodeVersion:'26.13.1',monitorWorkspace:path.join(d,'m'),viewerWorkspace:path.join(d,'v'),dataDir:path.join(d,'data'),transactionRoot:path.join(d,'tx')})),e=>e.code==='PLUGIN_NOT_REGISTERED' && e.rollback?.ok===true);
+  const st=readState(f);assert.equal(st.installed,false);assert.equal(st.commands.some(a=>a[0]==='config'&&a[1]==='set'),false);
+});
+test('HOST reachable Gateway without loaded runtime confirmation cannot install successfully',()=>{
+  const d=tmp(),f=stateFile(d,{gateway:true,gatewayRuntimeMissing:true});
+  assert.throws(()=>withFake(f,()=>install({command:fake,acceptCapabilities:true,nodeVersion:'26.13.1',monitorWorkspace:path.join(d,'m'),viewerWorkspace:path.join(d,'v'),dataDir:path.join(d,'data'),transactionRoot:path.join(d,'tx')})),e=>e.code==='RUNTIME_REGISTRATION_INCOMPLETE' && e.rollback?.ok===true);
+  assert.equal(readState(f).installed,false);
+});
+
+test('HOST diagnose detects unregistered plugin without any config mutation or reload',()=>{
+  const d=tmp(),f=stateFile(d,{version:'2026.11.12',gateway:true});
+  const r=withFake(f,()=>diagnose({command:fake,nodeVersion:'26.13.1'}));
+  assert.equal(r.ok,false); assert.equal(r.status,'PLUGIN_NOT_REGISTERED');
+  assert.equal(r.openclaw.version,'2026.11.12');
+  const st=readState(f); assert.equal(st.commands.some(a=>['set','unset','install','reload','uninstall','restart','create'].includes(a[1])),false);
+});

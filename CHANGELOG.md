@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0-rc.6 - RC5 audit follow-up
+
+- resolve existing workspace ancestors to physical paths before allowing installation; reject overlapping symlink/junction destinations even with force;
+- share the local owner-tool policy between installer, self-test and diagnosis; explicit deny or malformed policy fails closed; preserve user prohibitions;
+- add two regression tests; no protocol or Session Core changes; real H1-H6 remain required.
+
+## 0.4.0-rc.5 - ECHO-4 native Windows host compatibility
+
+- resolve npm Windows CLI shims to the exact declared JavaScript entry, use the installer Node and pass arguments without a command shell; include the APPDATA npm prefix and explicit CLI overrides;
+- verify the local SDK peer against the installed host package version and prepare a checkout-local dependency link without downloading or modifying the host package;
+- fail closed on ambiguous inventory, explicit plugin disable/deny policy, missing registration after install, and missing active Gateway confirmation;
+- distinguish a recorded installation from verified runtime readiness; add a read-only `diagnose` command and actionable version diagnostics;
+- preserve old unmanaged plugin copies and existing local dependencies; require an independent source checkout;
+- keep the prior A1-A7 fixes and the PL/EN RV Lite Prompt 4 Reveal boundary regression; add Windows/Linux supported-Node CI and host regressions. Real H1-H6 remain required.
+
 ## 0.4.0-rc.4 - ECHO-4 FIX A1-A7 after GPT-6.2 audit
 
 - fail closed when plugin inventory or existing OpenClaw configuration cannot be read reliably before mutation;

@@ -1,0 +1,27 @@
+name: ECHO-4 host compatibility
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: ['24.x', '26.x']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node --version
+      - name: Require ECHO supported Node profile
+        run: node --input-type=module -e "import { supportedNodeVersion } from './installer/host-ops.mjs'; if (!supportedNodeVersion()) process.exit(1)"
+      - run: npm test
+      - run: npm run verify:baselines
+      - run: npm run verify:package

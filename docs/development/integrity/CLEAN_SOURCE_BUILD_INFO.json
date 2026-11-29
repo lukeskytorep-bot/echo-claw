@@ -1,15 +1,18 @@
 {
   "project": "ECHO-CLAW",
-  "clean_source_version": "0.4.0-rc.4",
-  "stage": "ECHO-4_FIX_A1_A7_OFFLINE_CANDIDATE",
-  "frozen_date": "2026-11-24",
-  "next_stage": "ECHO-4_INDEPENDENT_AUDIT_THEN_REAL_HOST_H1_H6",
+  "clean_source_version": "0.4.0-rc.5",
+  "stage": "ECHO-4_HOST_FIX_OFFLINE_CANDIDATE",
+  "frozen_date": "2026-11-29",
+  "next_stage": "ECHO-4_INDEPENDENT_AUDIT_AND_REAL_HOST_H1_H6",
   "tests": {
-    "node_test_runner_total": 196,
-    "passed": 196,
+    "node_test_runner_total": 212,
+    "passed": 212,
     "failed": 0,
-    "echo4_baseline_tests": 49,
+    "echo2": 76,
+    "echo3": 58,
+    "echo4": 78,
     "gpt62_fix_regressions": 14,
+    "new_host_tests": 15,
     "full_session_e2e_scenarios": 16
   },
   "baselines": {
@@ -33,6 +36,7 @@
     "local_node_version": "22.16.0",
     "integration_store_schema": 3,
     "supported_host_node_policy": ">=24.16.0 <25 || >=26.1.0 <27",
-    "latest_stable_seen": "2026.11.7"
+    "latest_stable_seen": "2026.11.7",
+    "reported_real_host_version": "2026.11.12"
   }
 }

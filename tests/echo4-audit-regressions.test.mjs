@@ -67,7 +67,7 @@ test('E4-FIX-R09 overlapping Monitor and Viewer workspaces are rejected before p
 
 test('E4-FIX-R10 generic backend not-found error is not mistaken for a missing config key',()=>{
   const d=tmp(),f=stateFile(d),wrapper=path.join(d,'fake-backend-error.mjs');
-  fs.writeFileSync(wrapper,`#!/usr/bin/env node\nimport {spawnSync} from 'node:child_process';const a=process.argv.slice(2);if(a[0]==='config'&&a[1]==='get'){console.error('backend service not found');process.exit(1);}const r=spawnSync(${JSON.stringify(fake)},a,{stdio:'inherit',env:process.env});process.exit(r.status??1);\n`,{mode:0o755});
+  fs.writeFileSync(wrapper,`#!/usr/bin/env node\nimport {spawnSync} from 'node:child_process';const a=process.argv.slice(2);if(a[0]==='config'&&a[1]==='get'){console.error('backend service not found');process.exit(1);}const r=spawnSync(process.execPath,[${JSON.stringify(fake)},...a],{stdio:'inherit',env:process.env});process.exit(r.status??1);\n`,{mode:0o755});
   const old=process.env.FAKE_OPENCLAW_STATE; process.env.FAKE_OPENCLAW_STATE=f;
   try { assert.throws(()=>readConfigPath('agents.entries.main.tools',{command:wrapper}),e=>e.code==='CONFIG_READ_FAILED'); }
   finally { if(old===undefined) delete process.env.FAKE_OPENCLAW_STATE; else process.env.FAKE_OPENCLAW_STATE=old; }
@@ -82,14 +82,14 @@ test('E4-FIX-R11 strict smoke proof rejects impossible transport chronology',()=
 
 test('E4-FIX-R12 automatic rollback preserves a concurrent workspace edit',()=>{
   const d=tmp(),f=stateFile(d),m=path.join(d,'m'),v=path.join(d,'v'),wrapper=path.join(d,'fake-concurrent-workspace.mjs'),target=path.join(m,'AGENTS.md');
-  fs.writeFileSync(wrapper,`#!/usr/bin/env node\nimport fs from 'node:fs';import {spawnSync} from 'node:child_process';const a=process.argv.slice(2);if(a[0]==='plugins'&&a[1]==='inspect'){fs.writeFileSync(${JSON.stringify(target)},'USER EDIT DURING INSTALL');console.error('forced post-install failure');process.exit(42);}const r=spawnSync(${JSON.stringify(fake)},a,{stdio:'inherit',env:process.env});process.exit(r.status??1);\n`,{mode:0o755});
+  fs.writeFileSync(wrapper,`#!/usr/bin/env node\nimport fs from 'node:fs';import {spawnSync} from 'node:child_process';const a=process.argv.slice(2);if(a[0]==='plugins'&&a[1]==='inspect'){fs.writeFileSync(${JSON.stringify(target)},'USER EDIT DURING INSTALL');console.error('forced post-install failure');process.exit(42);}const r=spawnSync(process.execPath,[${JSON.stringify(fake)},...a],{stdio:'inherit',env:process.env});process.exit(r.status??1);\n`,{mode:0o755});
   let thrown; try{withFake(f,()=>install({command:wrapper,acceptCapabilities:true,nodeVersion:'24.22.1',monitorWorkspace:m,viewerWorkspace:v,dataDir:path.join(d,'data'),transactionRoot:path.join(d,'tx')}));}catch(e){thrown=e;}
   assert.ok(thrown); assert.equal(thrown.rollback?.status,'ROLLBACK_BLOCKED_USER_CHANGES'); assert.equal(fs.readFileSync(target,'utf8'),'USER EDIT DURING INSTALL'); assert.equal(readState(f).installed,true);
 });
 
 test('E4-FIX-R13 automatic rollback preserves a concurrent config edit',()=>{
   const d=tmp(),f=stateFile(d),wrapper=path.join(d,'fake-concurrent-config.mjs');
-  fs.writeFileSync(wrapper,`#!/usr/bin/env node\nimport fs from 'node:fs';import {spawnSync} from 'node:child_process';const a=process.argv.slice(2);if(a[0]==='plugins'&&a[1]==='inspect'){const f=process.env.FAKE_OPENCLAW_STATE;const s=JSON.parse(fs.readFileSync(f,'utf8'));s.config.agents.entries.main.tools.alsoAllow.push('USER_TOOL_DURING_INSTALL');fs.writeFileSync(f,JSON.stringify(s,null,2));console.error('forced post-install failure');process.exit(42);}const r=spawnSync(${JSON.stringify(fake)},a,{stdio:'inherit',env:process.env});process.exit(r.status??1);\n`,{mode:0o755});
+  fs.writeFileSync(wrapper,`#!/usr/bin/env node\nimport fs from 'node:fs';import {spawnSync} from 'node:child_process';const a=process.argv.slice(2);if(a[0]==='plugins'&&a[1]==='inspect'){const f=process.env.FAKE_OPENCLAW_STATE;const s=JSON.parse(fs.readFileSync(f,'utf8'));s.config.agents.entries.main.tools.alsoAllow.push('USER_TOOL_DURING_INSTALL');fs.writeFileSync(f,JSON.stringify(s,null,2));console.error('forced post-install failure');process.exit(42);}const r=spawnSync(process.execPath,[${JSON.stringify(fake)},...a],{stdio:'inherit',env:process.env});process.exit(r.status??1);\n`,{mode:0o755});
   let thrown; try{withFake(f,()=>install({command:wrapper,acceptCapabilities:true,nodeVersion:'24.22.1',monitorWorkspace:path.join(d,'m'),viewerWorkspace:path.join(d,'v'),dataDir:path.join(d,'data'),transactionRoot:path.join(d,'tx')}));}catch(e){thrown=e;}
   assert.ok(thrown); assert.equal(thrown.rollback?.status,'ROLLBACK_BLOCKED_USER_CHANGES'); assert.ok(readState(f).config.agents.entries.main.tools.alsoAllow.includes('USER_TOOL_DURING_INSTALL')); assert.equal(readState(f).installed,true);
 });

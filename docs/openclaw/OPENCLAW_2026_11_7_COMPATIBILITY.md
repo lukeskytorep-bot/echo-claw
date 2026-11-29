@@ -1,6 +1,6 @@
 # OpenClaw 2026.11.7 compatibility baseline
 
-Status: ECHO-4 0.4.0-rc.4 FIX A1–A7 offline candidate, independent re-audit pending.
+Status: ECHO-4 0.4.0-rc.6 host compatibility candidate, independent re-audit and real H1–H6 pending. The 2026.11.12 native Windows report is diagnostic evidence, not successful host acceptance.
 
 Verified on 2026-11-24 against the public OpenClaw documentation and stable release information.
 
@@ -11,7 +11,7 @@ Verified on 2026-11-24 against the public OpenClaw documentation and stable rele
 - minimum Gateway version: `2026.11.7`
 - ECHO-4 validated Node host range: `>=24.16.0 <25 || >=26.1.0 <27`
 - Node 26 is recommended and Node 24 remains supported by OpenClaw
-- current OpenClaw documentation also accepts Node 27 as a development line; ECHO-4 rc.4 intentionally keeps Node 27 outside the validated ECHO host profile until that development line receives a separate ECHO plugin/Gateway compatibility audit
+- current OpenClaw documentation also accepts Node 27 as a development line; ECHO-4 rc.5 intentionally keeps Node 27 outside the validated ECHO host profile until that development line receives a separate ECHO plugin/Gateway compatibility audit
 
 The Plugin SDK is experimental. Do not widen the declared compatibility range merely because a newer OpenClaw version exists. Test the new host first.
 

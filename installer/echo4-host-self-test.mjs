@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ECHO4_PLUGIN_ID, parseVersion, supportedOpenClawVersion, supportedNodeVersion,
-  runOpenClaw, parseJsonOutput, readConfigPath, assertRuntimeRegistration,
+  runOpenClaw, parseJsonOutput, readConfigPath, assertRuntimeRegistration, ownerToolPolicy,
 } from './host-ops.mjs';
 
 function check(id, ok, details = {}) { return { id, ok: !!ok, ...details }; }
@@ -13,8 +13,8 @@ function main() {
 
   out.checks.push(check('node-runtime', supportedNodeVersion(), { version: process.versions.node }));
   const v = runOpenClaw(['--version'], { command, allowFailure: true });
-  const version = parseVersion(`${v.stdout}\n${v.stderr}`);
-  out.checks.push(check('openclaw-version', supportedOpenClawVersion(version), { version, raw: v.stdout.trim() || v.stderr.trim() }));
+  const version = v.status === 0 && !v.error ? parseVersion(`${v.stdout}\n${v.stderr}`) : null;
+  out.checks.push(check('openclaw-version', supportedOpenClawVersion(version), { version, raw: v.stdout.trim() || v.stderr.trim(), error: v.error, launch: v.launch, exitStatus: v.status }));
 
   const cv = runOpenClaw(['config', 'validate', '--json'], { command, allowFailure: true });
   out.checks.push(check('config-validate', cv.status === 0, { stdout: cv.stdout.trim(), stderr: cv.stderr.trim() }));
@@ -22,7 +22,7 @@ function main() {
   const gw = runOpenClaw(['gateway', 'status', '--deep', '--require-rpc'], { command, allowFailure: true });
   out.checks.push(check('gateway-rpc', gw.status === 0, { stdout: gw.stdout.trim(), stderr: gw.stderr.trim() }));
 
-  const reloadResult = runOpenClaw(['plugins', 'reload', ECHO4_PLUGIN_ID, '--wait', '--json'], { command, allowFailure: true });
+  const reloadResult = runOpenClaw(['plugins', 'reload', ECHO4_PLUGIN_ID, '--wait', '--json'], { command, allowFailure: true, timeoutMs: 660_000 });
   out.checks.push(check('gateway-plugin-reload', reloadResult.status === 0, { stdout: reloadResult.stdout.trim(), stderr: reloadResult.stderr.trim() }));
 
   const inspectResult = runOpenClaw(['plugins', 'inspect', ECHO4_PLUGIN_ID, '--runtime', '--json'], { command, allowFailure: true });
@@ -46,10 +46,9 @@ function main() {
     out.checks.push(check(`config:${p}`, got.exists && JSON.stringify(got.value) === JSON.stringify(value), { expected: value, actual: got.value, exists: got.exists }));
   }
 
-  const ownerAllow = readConfigPath('agents.entries.main.tools.allow', { command });
-  const ownerAlsoAllow = readConfigPath('agents.entries.main.tools.alsoAllow', { command });
-  const ownerToolPresent = (Array.isArray(ownerAllow.value) && ownerAllow.value.includes('echo_owner_session')) || (Array.isArray(ownerAlsoAllow.value) && ownerAlsoAllow.value.includes('echo_owner_session'));
-  out.checks.push(check('owner-tool-policy', ownerToolPresent, { allow: ownerAllow.value, alsoAllow: ownerAlsoAllow.value }));
+  const ownerTools = readConfigPath('agents.entries.main.tools', { command });
+  const ownerPolicy = ownerToolPolicy(ownerTools.value);
+  out.checks.push(check('owner-tool-policy', ownerPolicy.ok, { ...ownerPolicy, actual: ownerTools.value }));
 
   const monitorTools = readConfigPath('agents.entries.echo-monitor.tools.allow', { command });
   out.checks.push(check('monitor-tool-policy', monitorTools.exists && Array.isArray(monitorTools.value) && monitorTools.value.length === 1 && monitorTools.value[0] === 'echo_monitor_session', { actual: monitorTools.value }));

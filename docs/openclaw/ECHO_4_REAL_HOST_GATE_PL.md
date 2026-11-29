@@ -1,6 +1,8 @@
 # ECHO-4 — formalna bramka realnego hosta
 
-Finalny PASS ECHO-4 wymaga wykonania poniższych punktów na prawdziwym OpenClaw 2026.11.7 z Node mieszczącym się w zweryfikowanym zakresie ECHO-4 rc.4 (24.16+ na 24.x albo 26.1+ na 26.x).
+Finalny PASS ECHO-4 wymaga wykonania poniższych punktów na prawdziwym OpenClaw z deklarowanego zakresu `>=2026.11.7 <2026.12.0` z Node mieszczącym się w zakresie ECHO-4 rc.5 (24.16+ na 24.x albo 26.1+ na 26.x).
+
+Użyj instalatora RC5 z niezależnego checkoutu. Przed H1 przygotuj SDK przez normalną instalację po zgodzie na capabilities, jeżeli świeży checkout zgłasza `LOCAL_SDK_LINK_REQUIRED`. Uruchom maintenance z zewnętrznego terminala. Zapisz `diagnose --json` oraz wersję i commit. Na RC5 w tej sesji H1–H6 nie były wykonywane live.
 
 ## Gate H1 — preflight
 

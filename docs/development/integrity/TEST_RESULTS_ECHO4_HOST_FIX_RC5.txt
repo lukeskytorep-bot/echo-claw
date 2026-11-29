@@ -1,0 +1,16 @@
+ECHO-4 HOST FIX RC5 — final individual-group results
+Node v22.16.0 / Linux; real OpenClaw unavailable.
+echo2.test.mjs: 76/76 PASS
+echo3-openclaw.test.mjs: 58/58 PASS
+echo4-installer.test.mjs: 20/20 PASS
+echo4-installer-host1.test.mjs: 10/10 PASS
+echo4-installer-host2.test.mjs: 14/14 PASS
+echo4-installer-host3a.test.mjs: 4/4 PASS
+echo4-installer-host3b.test.mjs: 5/5 PASS
+echo4-audit-regressions.test.mjs: 14/14 PASS
+echo4-windows-cli.test.mjs: 11/11 PASS
+TOTAL 212/212 PASS
+Syntax 35/35 PASS
+Baseline: 4 protocols, overlay, 126 targets PASS
+Windows native, PowerShell wrapper execution, Node 24/26 CI and H1-H6: NOT_RUN
+Aggregate npm test earlier timed out in the tool; counts are from final separately completed runs.

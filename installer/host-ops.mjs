@@ -42,22 +42,131 @@ export function expandHome(input) {
   return path.resolve(input);
 }
 
-export function runOpenClaw(args, { command = process.env.ECHO_OPENCLAW_BIN || 'openclaw', cwd, env, timeoutMs = 120_000, allowFailure = false } = {}) {
-  const r = spawnSync(command, args, { cwd, env: { ...process.env, ...env }, encoding: 'utf8', timeout: timeoutMs, windowsHide: true });
+// Resolve npm's Windows shims to the package's declared JS entry instead of
+// passing JSON/config arguments through cmd.exe or PowerShell shell parsing.
+function npmPackageEntry(packageRoot) {
+  const manifest = path.join(packageRoot, 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  const bin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.openclaw;
+  if (pkg.name !== 'openclaw' || typeof bin !== 'string' || path.isAbsolute(bin)) throw new Error(`Invalid OpenClaw npm bin metadata: ${manifest}`);
+  const entry = fs.realpathSync(path.resolve(packageRoot, bin));
+  const relative = path.relative(fs.realpathSync(packageRoot), entry);
+  if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative) || !/\.(?:mjs|cjs|js)$/iu.test(entry) || !fs.statSync(entry).isFile()) throw new Error(`Invalid OpenClaw npm entry: ${entry}`);
+  return { entry, version: pkg.version ?? null };
+}
+function packageForEntry(entry) {
+  // Recognize a real npm bin (including POSIX symlink); never infer a package
+  // just because an arbitrary wrapper has the name openclaw.
+  let real;
+  try { real = fs.realpathSync(entry); } catch { return null; }
+  for (let dir = path.dirname(real); ; dir = path.dirname(dir)) {
+    try {
+      const p = npmPackageEntry(dir);
+      if (p.entry === real) return { root: dir, ...p };
+    } catch {}
+    if (path.dirname(dir) === dir) break;
+  }
+  return null;
+}
+export function resolveOpenClawLaunch(command, { platform = process.platform, env = process.env, node = process.execPath } = {}) {
+  const direct = (file, prefix = [], kind = 'native', packageRoot = null) => ({ file, prefix, kind, packageRoot });
+  if (/\.(?:mjs|cjs|js)$/iu.test(command)) {
+    const pkg = packageForEntry(command);
+    return direct(node, [path.resolve(command)], 'node-script', pkg?.root ?? null);
+  }
+  const explicit = /[\\/]/u.test(command) || path.isAbsolute(command);
+  const pathValue = Object.entries(env).find(([key]) => key.toLowerCase() === 'path')?.[1] ?? '';
+  const dirs = explicit ? [path.dirname(command)] : String(pathValue).split(platform === 'win32' ? ';' : ':').filter(Boolean).map(x => x.replace(/^"|"$/gu, ''));
+  const name = explicit ? path.basename(command) : command;
+  if (platform === 'win32' && !explicit && name.toLowerCase() === 'openclaw') {
+    const appData = Object.entries(env).find(([key]) => key.toLowerCase() === 'appdata')?.[1];
+    if (appData) dirs.push(path.join(appData, 'npm'));
+  }
+  if (platform !== 'win32') {
+    // POSIX shell and executable shims are supported unchanged; npm's real
+    // JavaScript bin uses the installer Node, not another runtime on PATH.
+    for (const dir of dirs) {
+      const candidate = path.resolve(dir, name);
+      try { fs.accessSync(candidate, fs.constants.X_OK); } catch { continue; }
+      const pkg = packageForEntry(candidate);
+      if (pkg) return direct(node, [pkg.entry], 'posix-npm', pkg.root);
+      break;
+    }
+    return direct(command);
+  }
+  const suffix = path.extname(name).toLowerCase();
+  const candidates = suffix ? [name] : [name + '.exe', name + '.cmd', name + '.bat', name + '.ps1'];
+  for (const dir of dirs) for (const candidate of candidates) {
+    const full = path.resolve(dir, candidate);
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) continue;
+    if (/\.exe$/iu.test(full)) return direct(full);
+    if (!/\.(?:cmd|bat|ps1)$/iu.test(full)) continue;
+    const packageRoot = path.join(dir, 'node_modules', 'openclaw');
+    const manifest = path.join(packageRoot, 'package.json');
+    if (!/^openclaw\.(?:cmd|bat|ps1)$/iu.test(candidate) || !fs.existsSync(manifest)) {
+      throw Object.assign(new Error(`Unsupported Windows CLI shim: ${full}. Specify the OpenClaw JavaScript entry or native executable via ECHO_OPENCLAW_BIN.`), { code: 'UNSUPPORTED_CLI_SHIM' });
+    }
+    const { entry } = npmPackageEntry(packageRoot);
+    return direct(node, [entry], 'windows-npm', fs.realpathSync(packageRoot));
+  }
+  throw Object.assign(new Error(`OpenClaw CLI not found: ${command}. Run the installer in the same Windows or WSL environment as the Gateway; set ECHO_OPENCLAW_BIN to the actual CLI path if needed.`), { code: 'CLI_NOT_FOUND' });
+}
+
+// Read-only check of the peer resolution from the actual source directory.
+// Local installs are not npm dependency installs. Reuse the exact host SDK;
+// do not download another OpenClaw, and never modify its global package tree.
+export function checkLocalSdk(root, packageRoot) {
+  if (!packageRoot) return { status: 'HOST_PACKAGE_UNKNOWN', ok: null };
+  const peer = path.join(root, 'node_modules', 'openclaw');
+  let existing = null;
+  try { existing = fs.lstatSync(peer); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  if (!existing) return { status: 'LOCAL_SDK_LINK_REQUIRED', ok: false, peer };
+  let same = false;
+  try { same = fs.realpathSync(peer) === fs.realpathSync(packageRoot); } catch {}
+  if (!same) return { status: 'LOCAL_SDK_CONFLICT', ok: false, peer };
+  const probe = spawnSync(process.execPath, ['--input-type=module','-e', 'const m = await import("openclaw/plugin-sdk/plugin-entry"); if(typeof m.definePluginEntry!=="function") process.exit(2);'], { cwd: root, encoding: 'utf8', windowsHide: true, timeout: 30_000 });
+  return { status: !probe.error && probe.status === 0 ? 'LOCAL_SDK_VERIFIED' : 'LOCAL_SDK_IMPORT_FAILED', ok: !probe.error && probe.status === 0, peer, error: probe.error?.message ?? (probe.status !== 0 ? probe.stderr : null) };
+}
+export function prepareLocalSdk(root, packageRoot, version) {
+  if (!packageRoot) return { status: 'HOST_PACKAGE_UNKNOWN', ok: null };
+  const relativeRoot = path.relative(fs.realpathSync(packageRoot), fs.realpathSync(root));
+  if (!relativeRoot || (relativeRoot !== '..' && !relativeRoot.startsWith('..' + path.sep) && !path.isAbsolute(relativeRoot))) throw Object.assign(new Error('Use an independent ECHO-CLAW checkout, not a directory inside the installed OpenClaw npm package.'), { code: 'UNSAFE_SOURCE_LOCATION' });
+  const { version: hostVersion } = npmPackageEntry(packageRoot);
+  if (hostVersion !== version || !supportedOpenClawVersion(hostVersion)) throw Object.assign(new Error('Resolved npm package version does not match the supported OpenClaw CLI version'), { code: 'HOST_PACKAGE_VERSION_MISMATCH' });
+  const modules = path.join(root, 'node_modules');
+  // Reject symlinked node_modules parents; otherwise preparation could change
+  // unrelated directories. An existing peer is never replaced.
+  let modulesStat;
+  try { modulesStat = fs.lstatSync(modules); } catch(e) { if(e.code !== 'ENOENT') throw e; }
+  if (modulesStat && (!modulesStat.isDirectory() || modulesStat.isSymbolicLink())) throw Object.assign(new Error(`Unsafe local node_modules: ${modules}`), { code: 'LOCAL_SDK_CONFLICT' });
+  const before = checkLocalSdk(root, packageRoot);
+  if (before.ok) return before;
+  if (before.status !== 'LOCAL_SDK_LINK_REQUIRED') throw Object.assign(new Error(`${before.status}: ${before.peer} ${before.error ?? ''}. Existing dependencies were not modified.`), { code: before.status });
+  fs.mkdirSync(modules, { recursive: true });
+  const peer = path.join(modules, 'openclaw');
+  fs.symlinkSync(fs.realpathSync(packageRoot), peer, process.platform === 'win32' ? 'junction' : 'dir');
+  const after = checkLocalSdk(root, packageRoot);
+  if (!after.ok) throw Object.assign(new Error(`${after.status}: ${after.error ?? ''}. The checkout-local SDK link was created at ${peer}; no global host files were changed.`), { code: after.status });
+  return { ...after, created: true };
+}
+
+export function runOpenClaw(args, { command = process.env.ECHO_OPENCLAW_BIN || 'openclaw', cwd, env, timeoutMs = 120_000, allowFailure = false, platform = process.platform } = {}) {
+  let launch, r;
+  try {
+    const mergedEnv = { ...process.env, ...env };
+    launch = resolveOpenClawLaunch(command, { env: mergedEnv, platform });
+    r = spawnSync(launch.file, [...launch.prefix, ...args], { cwd, env: mergedEnv, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
+  } catch (error) { r = { error, status: null, signal: null }; }
   const result = {
-    command,
-    args: [...args],
-    status: r.status,
-    signal: r.signal,
-    stdout: r.stdout ?? '',
-    stderr: r.stderr ?? '',
+    command, launch: launch ?? null,
+    args: [...args], status: r.status, signal: r.signal,
+    stdout: r.stdout ?? '', stderr: r.stderr ?? '',
     error: r.error ? String(r.error.message ?? r.error) : null,
+    errorCode: r.error?.code ?? null,
   };
   if (!allowFailure && (r.error || r.status !== 0)) {
     const err = new Error(`OpenClaw command failed: ${command} ${args.join(' ')}\n${result.stderr || result.stdout || result.error}`);
-    err.code = 'OPENCLAW_COMMAND_FAILED';
-    err.result = result;
-    throw err;
+    err.code = 'OPENCLAW_COMMAND_FAILED'; err.result = result; throw err;
   }
   return result;
 }
@@ -209,3 +318,13 @@ export function writeJson(file, value) {
 }
 export function readJson(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
 export function stamp() { return new Date().toISOString().replace(/[:.]/gu, '-'); }
+
+// Shared local owner-tool policy. Explicit deny takes precedence over grants.
+export function ownerToolPolicy(tools) {
+  const name = 'echo_owner_session';
+  const valid = tools === undefined || (tools !== null && typeof tools === 'object' && !Array.isArray(tools) && ['allow', 'alsoAllow', 'deny'].every(k => tools[k] === undefined || (Array.isArray(tools[k]) && tools[k].every(x => typeof x === 'string'))));
+  const denied = valid && (tools?.deny ?? []).some(x => x.toLowerCase() === name || x === '*');
+  const grants = Array.isArray(tools?.allow) ? tools.allow : tools?.alsoAllow;
+  const granted = valid && Array.isArray(grants) && grants.includes(name);
+  return { ok: valid && !denied && granted, blocked: !valid || denied, valid, denied, granted };
+}
