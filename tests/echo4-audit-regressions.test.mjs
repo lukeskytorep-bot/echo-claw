@@ -13,7 +13,7 @@ import { verifySessionEvidence } from '../installer/echo4-live-gateway-smoke.mjs
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const fake=path.join(root,'tests','fixtures','fake-openclaw.mjs');
 function tmp(){return fs.mkdtempSync(path.join(os.tmpdir(),'echo4-audit-'));}
-function stateFile(dir,initial={}){const f=path.join(dir,'state.json');fs.writeFileSync(f,JSON.stringify({version:'2026.11.7',config:{},installed:false,commands:[],...initial},null,2));return f;}
+function stateFile(dir,initial={}){const f=path.join(dir,'state.json');fs.writeFileSync(f,JSON.stringify({version:'2026.12.1',config:{},installed:false,commands:[],...initial},null,2));return f;}
 function withFake(file,fn){const old=process.env.FAKE_OPENCLAW_STATE;process.env.FAKE_OPENCLAW_STATE=file;try{return fn();}finally{if(old===undefined)delete process.env.FAKE_OPENCLAW_STATE;else process.env.FAKE_OPENCLAW_STATE=old;}}
 function readState(f){return JSON.parse(fs.readFileSync(f,'utf8'));}
 

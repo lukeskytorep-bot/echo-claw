@@ -11,7 +11,7 @@ import { supportedNodeVersion, supportedOpenClawVersion, assertRuntimeRegistrati
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fake = path.join(root, 'tests', 'fixtures', 'fake-openclaw.mjs');
 function tmp(){ return fs.mkdtempSync(path.join(os.tmpdir(),'echo4-')); }
-function stateFile(dir, initial={}){ const file=path.join(dir,'state.json'); fs.writeFileSync(file,JSON.stringify({version:'2026.11.7',config:{},installed:false,commands:[],...initial},null,2)); return file; }
+function stateFile(dir, initial={}){ const file=path.join(dir,'state.json'); fs.writeFileSync(file,JSON.stringify({version:'2026.12.1',config:{},installed:false,commands:[],...initial},null,2)); return file; }
 function withFake(file, fn){ const old=process.env.FAKE_OPENCLAW_STATE; process.env.FAKE_OPENCLAW_STATE=file; try{return fn();} finally{ if(old===undefined) delete process.env.FAKE_OPENCLAW_STATE; else process.env.FAKE_OPENCLAW_STATE=old; } }
 function readState(file){return JSON.parse(fs.readFileSync(file,'utf8'));}
 
@@ -20,7 +20,11 @@ test('E4-T01 supported Node policy rejects Node 22 and accepts 24.16+/26.1+',()=
   assert.equal(supportedNodeVersion('22.22.3'),false); assert.equal(supportedNodeVersion('24.15.9'),false); assert.equal(supportedNodeVersion('24.16.0'),true); assert.equal(supportedNodeVersion('26.0.9'),false); assert.equal(supportedNodeVersion('26.1.0'),true); assert.equal(supportedNodeVersion('27.0.0'),false);
 });
 test('E4-T02 OpenClaw compatibility remains pinned to 2026.11 line',()=>{
-  assert.equal(supportedOpenClawVersion('2026.11.7'),true); assert.equal(supportedOpenClawVersion('2026.11.99'),true); assert.equal(supportedOpenClawVersion('2026.11.10-beta.2'),false); assert.equal(supportedOpenClawVersion('2026.12.0'),false); assert.equal(supportedOpenClawVersion('2026.11.6'),false);
+  assert.equal(supportedOpenClawVersion('2026.11.12'),false);
+  assert.equal(supportedOpenClawVersion('2026.12.0'),false);
+  assert.equal(supportedOpenClawVersion('2026.12.1-rc.1'),false);
+  assert.equal(supportedOpenClawVersion('2026.12.1'),true);
+  assert.equal(supportedOpenClawVersion('2026.12.2'),false);
 });
 test('E4-T03 preflight validates config and plugin manifest',()=>{ const d=tmp(), f=stateFile(d); const r=withFake(f,()=>preflight({command:fake,nodeVersion:'24.22.1'})); assert.equal(r.ok,true); assert.ok(r.checks.some(x=>x.id==='plugin-validate'&&x.ok)); });
 test('E4-T04 preflight can require a live Gateway RPC',()=>{ const d=tmp(), f=stateFile(d,{gateway:true}); const r=withFake(f,()=>preflight({command:fake,nodeVersion:'26.12.1',requireGateway:true})); assert.equal(r.ok,true); assert.ok(r.checks.some(x=>x.id==='gateway-rpc'&&x.ok)); });

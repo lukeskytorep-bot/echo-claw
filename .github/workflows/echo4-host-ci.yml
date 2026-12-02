@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
         node: ['24.x', '26.x']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -25,3 +25,12 @@ jobs:
       - run: npm test
       - run: npm run verify:baselines
       - run: npm run verify:package
+      - run: npm run pack:verify
+      - name: Check executable modes
+        if: runner.os != 'Windows'
+        run: |
+          test -x installer/install-echo4.sh
+          test -x installer/echo4-install.mjs
+          test -x installer/echo4-host-self-test.mjs
+          test -x installer/echo4-live-gateway-smoke.mjs
+          test -x tools/run-tests.mjs

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0-rc.8 - OpenClaw-managed installation
+
+- Add a standard npm-pack artifact and separate setup, status, and doctor commands.
+- Use the same setup for terminal and agent installations, with deferred reload during agent turns.
+- Restore POSIX executable modes and verify the distribution on the Windows, Linux and macOS CI matrix.
+- Require OpenClaw 2026.12.1 for the blind Viewer model-request hook.
+
 ## 0.4.0-rc.7 - RC6 audit and Windows CI follow-up
 
 - reject symbolic links (including dangling links), multiply-linked files and non-regular AGENTS.md/SOUL.md before host mutations; repeat checks before writes and rollback, including forced operations;

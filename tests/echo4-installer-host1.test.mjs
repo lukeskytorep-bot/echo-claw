@@ -13,7 +13,7 @@ import { verifySessionEvidence } from '../installer/echo4-live-gateway-smoke.mjs
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fake = path.join(root, 'tests', 'fixtures', 'fake-openclaw.mjs');
 function tmp(){ return fs.mkdtempSync(path.join(os.tmpdir(),'echo4-')); }
-function stateFile(dir, initial={}){ const file=path.join(dir,'state.json'); fs.writeFileSync(file,JSON.stringify({version:'2026.11.7',config:{},installed:false,commands:[],...initial},null,2)); return file; }
+function stateFile(dir, initial={}){ const file=path.join(dir,'state.json'); fs.writeFileSync(file,JSON.stringify({version:'2026.12.1',config:{},installed:false,commands:[],...initial},null,2)); return file; }
 function withFake(file, fn){ const old=process.env.FAKE_OPENCLAW_STATE; process.env.FAKE_OPENCLAW_STATE=file; try{return fn();} finally{ if(old===undefined) delete process.env.FAKE_OPENCLAW_STATE; else process.env.FAKE_OPENCLAW_STATE=old; } }
 function readState(file){return JSON.parse(fs.readFileSync(file,'utf8'));}
 
@@ -34,7 +34,7 @@ test('E4-T27 installer requires explicit capability consent before any mutation'
 
 test('E4-T28 local and Git installs pass both source acknowledgement and capability consent to OpenClaw',()=>{ for(const source of ['local-link','git']){ const d=tmp(),f=stateFile(d); withFake(f,()=>install({command:fake,acceptCapabilities:true,nodeVersion:'24.22.1',source,gitRef:source==='git'?'abc123':null,monitorWorkspace:path.join(d,'m'),viewerWorkspace:path.join(d,'v'),dataDir:path.join(d,'data'),transactionRoot:path.join(d,'tx')})); const cmd=readState(f).commands.find(a=>a[0]==='plugins'&&a[1]==='install'); assert.ok(cmd.includes('--force')); assert.ok(cmd.includes('--accept-capabilities')); } });
 
-test('E4-T29 preflight validates the built plugin entry from the project root',()=>{ const d=tmp(),f=stateFile(d); withFake(f,()=>preflight({command:fake,nodeVersion:'24.22.1'})); const cmd=readState(f).commands.find(a=>a[0]==='plugins'&&a[1]==='validate'); assert.deepEqual(cmd.slice(0,4),['plugins','validate','--root',root]); assert.ok(cmd.includes('--entry')); assert.ok(cmd.includes('./dist/index.js')); assert.ok(cmd.includes('--json')); });
+test('E4-T29 preflight validates the built plugin entry from the project root',()=>{ const d=tmp(),f=stateFile(d); const result=withFake(f,()=>preflight({command:fake,nodeVersion:'24.22.1'})); assert.deepEqual(result.checks.find(c=>c.id==='plugin-validate'),{id:'plugin-validate',ok:true,root,entry:'./dist/index.js'}); });
 
 test('E4-T30 reachable Gateway makes plugin reload a required install gate',()=>{ const d=tmp(),f=stateFile(d,{gateway:true}); process.env.FAKE_FAIL_ON='plugins reload'; try { assert.throws(()=>withFake(f,()=>install({command:fake,acceptCapabilities:true,nodeVersion:'24.22.1',monitorWorkspace:path.join(d,'m'),viewerWorkspace:path.join(d,'v'),dataDir:path.join(d,'data'),transactionRoot:path.join(d,'tx')})),e=>e.code==='PLUGIN_RELOAD_FAILED'); } finally { delete process.env.FAKE_FAIL_ON; } const st=readState(f); assert.equal(st.installed,false); });
 

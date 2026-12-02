@@ -7,12 +7,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if (-not $AcceptCapabilities) { Write-Error 'Review openclaw.plugin.json capabilities, then rerun with -AcceptCapabilities.'; exit 2 }
-# Resolve an actual executable or npm shim, not a PowerShell function/alias.
+# Let Node inspect every PATH candidate (including npm's APPDATA prefix).
 if ($OpenClawBin) { $env:ECHO_OPENCLAW_BIN = $OpenClawBin }
-if (-not $env:ECHO_OPENCLAW_BIN) {
-  $cli = Get-Command openclaw.cmd, openclaw.exe, openclaw.ps1 -CommandType Application,ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($cli) { $env:ECHO_OPENCLAW_BIN = $cli.Source }
-}
 Write-Host 'ECHO-4 installation (includes preflight and conflict plan)...'
 $argsList = @("$PSScriptRoot/echo4-install.mjs", 'install', '--source', $Source, '--accept-capabilities', '--json')
 if ($GitRef) { $argsList += @('--git-ref', $GitRef) }

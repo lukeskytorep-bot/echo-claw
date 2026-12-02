@@ -12,7 +12,7 @@ const fake = path.join(root,'tests','fixtures','fake-openclaw.mjs');
 function fixture(t, config = {}, installed = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'echo4-review-'));
   const state = path.join(dir,'state.json');
-  fs.writeFileSync(state, JSON.stringify({version:'2026.11.12',config,installed,gateway:true,commands:[]}));
+  fs.writeFileSync(state, JSON.stringify({version:'2026.12.1',config,installed,gateway:true,commands:[]}));
   const old = process.env.FAKE_OPENCLAW_STATE;
   process.env.FAKE_OPENCLAW_STATE = state;
   t.after(() => { if(old===undefined) delete process.env.FAKE_OPENCLAW_STATE; else process.env.FAKE_OPENCLAW_STATE=old; fs.rmSync(dir,{recursive:true,force:true}); });

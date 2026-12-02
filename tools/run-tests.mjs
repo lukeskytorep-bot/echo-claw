@@ -21,6 +21,7 @@ const groups = {
     'tests/echo4-audit-regressions.test.mjs',
     'tests/echo4-windows-cli.test.mjs',
     'tests/echo4-rc5-review.test.mjs',
+    'tests/echo4-rc8.test.mjs',
   ],
 };
 

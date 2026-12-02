@@ -162,9 +162,9 @@ test('E3-T26 active logical attempt and run id persist across integration-store 
 
 test('E3-T27 ECHO-3 package pins the audited OpenClaw compatibility range',()=>{
   const pkg=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url)));
-  assert.equal(pkg.peerDependencies.openclaw,'>=2026.11.7 <2026.12.0');
-  assert.equal(pkg.openclaw.compat.minGatewayVersion,'2026.11.7');
-  assert.equal(pkg.openclaw.build.openclawVersion,'2026.11.7');
+  assert.equal(pkg.peerDependencies.openclaw,'>=2026.12.1 <2026.12.2');
+  assert.equal(pkg.openclaw.compat.minGatewayVersion,'2026.12.1');
+  assert.equal(pkg.openclaw.build.openclawVersion,'2026.12.1');
 });
 
 test('E3-T28 owner-authority tool is unavailable inside the AI Monitor agent even for an owner-originated turn',()=>{

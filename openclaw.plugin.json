@@ -2,7 +2,7 @@
   "id": "echo-claw",
   "name": "ECHO-CLAW",
   "description": "Blind Remote Viewing session orchestration with durable Session Core, Vault, Reveal Gate, and persistent OpenClaw Viewer sessions.",
-  "version": "0.4.0-rc.7",
+  "version": "0.4.0-rc.8",
   "categories": [
     "other"
   ],
@@ -39,5 +39,12 @@
         "default": "echo-viewer"
       }
     }
-  }
+  },
+  "cliCommands": [
+    {
+      "name": "echo-claw",
+      "description": "Configure and diagnose ECHO-CLAW",
+      "hasSubcommands": true
+    }
+  ]
 }

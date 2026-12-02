@@ -7,13 +7,15 @@ import {
   ECHO4_PLUGIN_ID, ECHO4_OPENCLAW_MIN, ECHO4_OPENCLAW_MAX_EXCLUSIVE,
   parseVersion, supportedOpenClawVersion, supportedNodeVersion, expandHome,
   runOpenClaw, parseJsonOutput, readConfigPath, setConfigPath, unsetConfigPath,
-  assertRuntimeRegistration, ownerToolPolicy, checkLocalSdk, prepareLocalSdk, ensureDir, writeJson, stamp,
+  assertRuntimeRegistration, ownerToolPolicy, checkLocalSdk, prepareLocalSdk, resolveLocalSdkPackage, ensureDir, writeJson, stamp,
 } from './host-ops.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DEFAULT_MONITOR_WORKSPACE = '~/.openclaw/workspace-echo-monitor';
-const DEFAULT_VIEWER_WORKSPACE = '~/.openclaw/workspace-echo-viewer';
-const DEFAULT_DATA_DIR = '~/.openclaw/echo-claw';
+const STATE_DIR = process.env.OPENCLAW_STATE_DIR;
+const statePath = (name) => STATE_DIR ? path.join(expandHome(STATE_DIR), name) : `~/.openclaw/${name}`;
+const DEFAULT_MONITOR_WORKSPACE = statePath('workspace-echo-monitor');
+const DEFAULT_VIEWER_WORKSPACE = statePath('workspace-echo-viewer');
+const DEFAULT_DATA_DIR = statePath('echo-claw');
 const CONFIG_PATHS = [
   'plugins.entries.echo-claw',
   'plugins.allow',
@@ -74,7 +76,25 @@ function listPlugins(command) {
 
 function installedPlugin(command) { return pluginEntryFromList(listPlugins(command).report); }
 
-export function preflight({ command, requireGateway = false, nodeVersion = process.versions.node } = {}) {
+function validateLocalPlugin() {
+  const entry = './dist/index.js';
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'openclaw.plugin.json'), 'utf8'));
+    if (manifest.id !== ECHO4_PLUGIN_ID || manifest.version !== pkg.version || manifest.configSchema?.type !== 'object') {
+      throw new Error('Plugin ID, version or config schema is invalid');
+    }
+    if (!pkg.openclaw?.extensions?.includes(entry) || !pkg.openclaw?.runtimeExtensions?.includes(entry) ||
+        !fs.statSync(path.join(ROOT, entry), { throwIfNoEntry: false })?.isFile()) {
+      throw new Error('The declared OpenClaw entry is missing');
+    }
+    return { id: 'plugin-validate', ok: true, root: ROOT, entry };
+  } catch (error) {
+    return { id: 'plugin-validate', ok: false, root: ROOT, entry, error: error.message };
+  }
+}
+
+export function preflight({ command, requireGateway = false, source = 'local-link', nodeVersion = process.versions.node } = {}) {
   const result = { ok: true, node: { version: nodeVersion, supported: supportedNodeVersion(nodeVersion) }, openclaw: {}, checks: [] };
   if (!result.node.supported) {
     result.ok = false;
@@ -90,24 +110,28 @@ export function preflight({ command, requireGateway = false, nodeVersion = proce
     result.ok = false;
     result.checks.push({ id: 'openclaw-version', ok: false, message: version ? `Expected >=${ECHO4_OPENCLAW_MIN} <${ECHO4_OPENCLAW_MAX_EXCLUSIVE}; got ${version}` : `OpenClaw version command failed: ${vr.error || vr.stderr.trim() || vr.stdout.trim() || `exit ${vr.status}`}` });
   } else result.checks.push({ id: 'openclaw-version', ok: true });
-  if (!version) return result;
-  if (vr.launch?.packageRoot) {
-    result.localSdk = checkLocalSdk(ROOT, vr.launch.packageRoot);
-    if (!result.localSdk.ok) { result.ok = false; result.checks.push({ id: 'local-sdk', ok: false, message: `${result.localSdk.status}: ${result.localSdk.error ?? result.localSdk.peer}. The install command prepares the exact host SDK link when missing; conflicts require review.` }); }
+  const finish = () => ({ ...result, status: result.ok ? 'READY_TO_INSTALL' : 'BLOCKED' });
+  if (!version) return finish();
+  const sdkRoot = source === 'local-link' && result.openclaw.supported ? resolveLocalSdkPackage(vr.launch, version) : null;
+  if (sdkRoot) {
+    result.localSdk = checkLocalSdk(ROOT, sdkRoot);
+    if (result.localSdk.status === 'LOCAL_SDK_LINK_REQUIRED') {
+      result.checks.push({ id: 'local-sdk', ok: true, message: 'A checkout-local SDK link will be created during local-link installation.' });
+    } else if (!result.localSdk.ok) { result.ok = false; result.checks.push({ id: 'local-sdk', ok: false, message: `${result.localSdk.status}: ${result.localSdk.error ?? result.localSdk.peer}. Resolve the checkout SDK conflict before local-link installation.` }); }
     else result.checks.push({ id: 'local-sdk', ok: true });
   }
   const cv = runOpenClaw(['config', 'validate', '--json'], { command, allowFailure: true });
   result.checks.push({ id: 'config-validate', ok: cv.status === 0, stdout: cv.stdout.trim(), stderr: cv.stderr.trim() });
   if (cv.status !== 0) result.ok = false;
-  const pv = runOpenClaw(['plugins', 'validate', '--root', ROOT, '--entry', './dist/index.js', '--json'], { command, cwd: ROOT, allowFailure: true });
-  result.checks.push({ id: 'plugin-validate', ok: pv.status === 0, stdout: pv.stdout.trim(), stderr: pv.stderr.trim() });
-  if (pv.status !== 0) result.ok = false;
+  const plugin = validateLocalPlugin();
+  result.checks.push(plugin);
+  if (!plugin.ok) result.ok = false;
   if (requireGateway) {
     const gw = runOpenClaw(['gateway', 'status', '--deep', '--require-rpc'], { command, allowFailure: true });
     result.checks.push({ id: 'gateway-rpc', ok: gw.status === 0, stdout: gw.stdout.trim(), stderr: gw.stderr.trim() });
     if (gw.status !== 0) result.ok = false;
   }
-  return result;
+  return finish();
 }
 
 // Resolve existing ancestors too: new directories below a junction must not
@@ -290,18 +314,17 @@ function restoreWorkspace(changes = [], { forceUserChanges = false } = {}) {
   return { errors, conflicts: [] };
 }
 
-function addOwnerTool(command) {
+function addOwnerTool(command, write) {
   const policy = ownerToolPolicy(readConfigPath('agents.entries.main.tools', { command }).value);
   if (policy.blocked) throw Object.assign(new Error('Owner tool policy blocks echo_owner_session'), { code: 'OWNER_TOOL_POLICY_BLOCKED' });
   const allow = readConfigPath('agents.entries.main.tools.allow', { command });
   if (allow.exists && Array.isArray(allow.value)) {
-    if (!allow.value.includes('echo_owner_session')) setConfigPath('agents.entries.main.tools.allow', [...allow.value, 'echo_owner_session'], { command });
+    if (!allow.value.includes('echo_owner_session')) write('agents.entries.main.tools.allow', [...allow.value, 'echo_owner_session']);
     return { path: 'agents.entries.main.tools.allow', mode: 'allow' };
   }
   const also = readConfigPath('agents.entries.main.tools.alsoAllow', { command });
   const next = Array.isArray(also.value) ? [...also.value] : [];
-  if (!next.includes('echo_owner_session')) next.push('echo_owner_session');
-  setConfigPath('agents.entries.main.tools.alsoAllow', next, { command });
+  if (!next.includes('echo_owner_session')) write('agents.entries.main.tools.alsoAllow', [...next, 'echo_owner_session']);
   return { path: 'agents.entries.main.tools.alsoAllow', mode: 'alsoAllow' };
 }
 
@@ -345,7 +368,7 @@ function rollbackCore({ tx, command, forceUserChanges = false, transactionDir, a
     }
   }
 
-  const ownership = reconcileInstallOwnership(tx, command);
+  const ownership = tx.source === 'setup' ? { owned: false } : reconcileInstallOwnership(tx, command);
   if (ownership.error) result.errors.push({ phase: 'plugin-reconcile', error: String(ownership.error.message ?? ownership.error) });
   if (ownership.installed && !ownership.owned) result.errors.push({ phase: 'plugin-reconcile', error: 'echo-claw is installed but cannot be proven to belong to this transaction' });
   if (ownership.owned) {
@@ -372,8 +395,8 @@ function rollbackCore({ tx, command, forceUserChanges = false, transactionDir, a
   return result;
 }
 
-export function install({ command, source = 'local-link', gitRef = null, forceConflicts = false, acceptCapabilities = false, transactionRoot = null, dataDir = DEFAULT_DATA_DIR, monitorWorkspace = DEFAULT_MONITOR_WORKSPACE, viewerWorkspace = DEFAULT_VIEWER_WORKSPACE, nodeVersion = process.versions.node } = {}) {
-  if (!['local-link', 'git'].includes(source)) { const e = new Error(`unsupported install source: ${source}`); e.code = 'UNSUPPORTED_INSTALL_SOURCE'; throw e; }
+export function install({ command, source = 'local-link', gitRef = null, deferReload = false, forceConflicts = false, acceptCapabilities = false, transactionRoot = null, dataDir = DEFAULT_DATA_DIR, monitorWorkspace = DEFAULT_MONITOR_WORKSPACE, viewerWorkspace = DEFAULT_VIEWER_WORKSPACE, nodeVersion = process.versions.node } = {}) {
+  if (!['local-link', 'git', 'setup'].includes(source)) { const e = new Error(`unsupported install source: ${source}`); e.code = 'UNSUPPORTED_INSTALL_SOURCE'; throw e; }
   if (source === 'git' && !gitRef) { const e = new Error('git installation requires an explicit --git-ref (prefer a commit SHA)'); e.code = 'GIT_REF_REQUIRED'; throw e; }
   if (!acceptCapabilities) { const e = new Error('ECHO-CLAW declares plugin capabilities. Review openclaw.plugin.json and rerun with --accept-capabilities.'); e.code = 'CAPABILITY_CONSENT_REQUIRED'; e.details = { contracts: JSON.parse(fs.readFileSync(path.join(ROOT, 'openclaw.plugin.json'), 'utf8')).contracts ?? {} }; throw e; }
   if (workspaceOverlap(monitorWorkspace, viewerWorkspace)) { const e = new Error('Monitor and Viewer workspaces must be distinct and non-overlapping'); e.code = 'WORKSPACE_OVERLAP'; throw e; }
@@ -381,44 +404,43 @@ export function install({ command, source = 'local-link', gitRef = null, forceCo
   // Capability consent and host-version checks precede local dependency prep.
   // This is checkout-only preparation; no OpenClaw config has been changed.
   let localSdk = null;
-  if (supportedNodeVersion(nodeVersion)) {
+  if (source === 'local-link' && supportedNodeVersion(nodeVersion)) {
     const v = runOpenClaw(['--version'], { command, allowFailure: true });
     const version = v.status === 0 && !v.error ? parseVersion(`${v.stdout}\n${v.stderr}`) : null;
-    if (supportedOpenClawVersion(version) && v.launch?.packageRoot) localSdk = prepareLocalSdk(ROOT, v.launch.packageRoot, version);
+    const sdkRoot = supportedOpenClawVersion(version) ? resolveLocalSdkPackage(v.launch, version) : null;
+    if (sdkRoot) localSdk = prepareLocalSdk(ROOT, sdkRoot, version);
   }
-  const pf = preflight({ command, requireGateway: false, nodeVersion });
+  const pf = preflight({ command, requireGateway: false, source, nodeVersion });
   if (!pf.ok) { const e = new Error('ECHO-4 preflight failed'); e.code = 'PREFLIGHT_FAILED'; e.details = pf; throw e; }
   const plan = buildPlan({ command, dataDir, monitorWorkspace, viewerWorkspace });
   if (plan.workspaceFileBlocks.length) throw Object.assign(new Error('Unsafe workspace files'), { code: 'UNSAFE_WORKSPACE_FILE', details: plan.workspaceFileBlocks });
   if (plan.policyBlocks.length) { const e = new Error('Existing OpenClaw policy blocks ECHO-CLAW; installer will not change this policy automatically'); e.code = 'PLUGIN_POLICY_BLOCKED'; e.details = plan; throw e; }
   if (plan.conflicts.length && !forceConflicts) { const e = new Error('ECHO-4 install conflicts detected'); e.code = 'INSTALL_CONFLICT'; e.details = plan; throw e; }
-  if (plan.pluginInstalled) { const e = new Error('echo-claw is already installed; ECHO-4 installer refuses to replace an existing tracked plugin automatically'); e.code = 'PLUGIN_ALREADY_INSTALLED'; e.details = plan; throw e; }
+  if (source === 'setup' && !plan.pluginInstalled) throw Object.assign(new Error('Install ECHO-CLAW through OpenClaw before running setup.'), { code: 'PLUGIN_NOT_REGISTERED' });
+  if (source === 'setup' && plan.plugin?.version !== JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version) {
+    throw Object.assign(new Error('Run setup from the same ECHO-CLAW version that OpenClaw has registered.'), { code: 'PLUGIN_VERSION_MISMATCH', details: plan.plugin });
+  }
+  if (source !== 'setup' && plan.pluginInstalled) { const e = new Error('echo-claw is already installed; ECHO-4 installer refuses to replace an existing tracked plugin automatically'); e.code = 'PLUGIN_ALREADY_INSTALLED'; e.details = plan; throw e; }
 
-  const txBase = expandHome(transactionRoot ?? '~/.openclaw/echo-claw-install-transactions');
-  const txDir = path.join(txBase, stamp()); ensureDir(txDir);
+  const txBase = expandHome(transactionRoot ?? statePath('echo-claw-install-transactions'));
+  const txDir = fs.mkdtempSync(path.join(ensureDir(txBase), `${stamp()}-`));
   const txFile = path.join(txDir, 'transaction.json');
-  const tx = { version: 2, startedAt: new Date().toISOString(), root: ROOT, source, gitRef, plan, host: { openclaw: pf.openclaw.version, node: nodeVersion, launch: pf.openclaw.launch, localSdk }, configBefore: snapshotConfig(command), configAfter: null, workspaceChanges: [], pluginWasInstalled: false, installedByTransaction: false, installIntent: null, status: 'IN_PROGRESS', phase: 'SNAPSHOT_COMPLETE', commands: [] };
+  const tx = { version: 2, startedAt: new Date().toISOString(), root: ROOT, source, gitRef, plan, host: { openclaw: pf.openclaw.version, node: nodeVersion, launch: pf.openclaw.launch, localSdk }, configBefore: snapshotConfig(command), configAfter: null, workspaceChanges: [], pluginWasInstalled: plan.pluginInstalled, installedByTransaction: false, installIntent: null, status: 'IN_PROGRESS', phase: 'SNAPSHOT_COMPLETE', commands: [] };
   writeJson(txFile, tx);
   try {
     const backup = runOpenClaw(['backup', 'create', '--only-config', '--verify', '--json'], { command });
     fs.writeFileSync(path.join(txDir, 'openclaw-config-backup-output.json'), backup.stdout || '{}', 'utf8');
 
-    const installArgs = source === 'git'
-      ? ['plugins', 'install', `git:github.com/lukeskytorep-bot/echo-claw${gitRef ? `@${gitRef}` : ''}`, '--force', '--accept-capabilities']
-      : ['plugins', 'install', '--link', ROOT, '--force', '--accept-capabilities'];
-    tx.installIntent = { status: 'PENDING', command: installArgs, source, gitRef, recordedAt: new Date().toISOString() };
-    tx.phase = 'PLUGIN_INSTALL_PENDING'; writeJson(txFile, tx);
-    runOpenClaw(installArgs, { command, timeoutMs: 660_000 });
-    tx.installedByTransaction = true; tx.installIntent.status = 'APPLIED'; tx.installIntent.appliedAt = new Date().toISOString(); tx.phase = 'PLUGIN_INSTALLED'; writeJson(txFile, tx);
-    if (!installedPlugin(command)) { const e = new Error('OpenClaw install command returned success but echo-claw is missing from its plugin inventory'); e.code = 'PLUGIN_NOT_REGISTERED'; throw e; }
-
-    setConfigPath('plugins.entries.echo-claw.config.dataDir', dataDir, { command });
-    setConfigPath('plugins.entries.echo-claw.config.ownerAgentId', 'main', { command });
-    setConfigPath('plugins.entries.echo-claw.config.monitorAgentId', 'echo-monitor', { command });
-    setConfigPath('plugins.entries.echo-claw.config.viewerAgentId', 'echo-viewer', { command });
-    setConfigPath('plugins.entries.echo-claw.hooks.allowModelRequest', true, { command });
-    setConfigPath('plugins.entries.echo-claw.hooks.allowConversationAccess', true, { command });
-    setConfigPath('plugins.entries.echo-claw.hooks.allowPromptModification', true, { command });
+    if (source !== 'setup') {
+      const installArgs = source === 'git'
+        ? ['plugins', 'install', `git:github.com/lukeskytorep-bot/echo-claw${gitRef ? `@${gitRef}` : ''}`, '--force', '--accept-capabilities']
+        : ['plugins', 'install', '--link', ROOT, '--force', '--accept-capabilities'];
+      tx.installIntent = { status: 'PENDING', command: installArgs, source, gitRef, recordedAt: new Date().toISOString() };
+      tx.phase = 'PLUGIN_INSTALL_PENDING'; writeJson(txFile, tx);
+      runOpenClaw(installArgs, { command, timeoutMs: 660_000 });
+      tx.installedByTransaction = true; tx.installIntent.status = 'APPLIED'; tx.installIntent.appliedAt = new Date().toISOString(); tx.phase = 'PLUGIN_INSTALLED'; writeJson(txFile, tx);
+      if (!installedPlugin(command)) { const e = new Error('OpenClaw install command returned success but echo-claw is missing from its plugin inventory'); e.code = 'PLUGIN_NOT_REGISTERED'; throw e; }
+    }
 
     const monitorDest = physicalWorkspace(monitorWorkspace), viewerDest = physicalWorkspace(viewerWorkspace);
     if (workspaceOverlap(monitorDest, viewerDest)) { const e = new Error('Monitor and Viewer workspaces must be distinct and non-overlapping'); e.code = 'WORKSPACE_OVERLAP'; throw e; }
@@ -426,19 +448,54 @@ export function install({ command, source = 'local-link', gitRef = null, forceCo
     const monitorPlan = planWorkspace(path.join(ROOT, 'agents', 'monitor'), monitorDest, txDir, 'monitor', forceConflicts);
     const viewerPlan = planWorkspace(path.join(ROOT, 'agents', 'viewer'), viewerDest, txDir, 'viewer', forceConflicts);
     tx.workspaceChanges.push(...monitorPlan, ...viewerPlan); tx.phase = 'WORKSPACE_PLANNED'; writeJson(txFile, tx);
+    const patch = {};
+    let changed = false;
+    const setIfChanged = (key, value) => {
+      const current = readConfigPath(key, { command });
+      if (current.exists && sameValue(current.value, value)) return;
+      if (source !== 'setup') {
+        setConfigPath(key, value, { command });
+        return;
+      }
+      const segments = key.split('.');
+      const parent = segments.slice(0, -1).reduce((object, segment) => object[segment] ??= {}, patch);
+      parent[segments.at(-1)] = value;
+      changed = true;
+    };
+    setIfChanged('plugins.entries.echo-claw.config.dataDir', dataDir);
+    setIfChanged('plugins.entries.echo-claw.config.ownerAgentId', 'main');
+    setIfChanged('plugins.entries.echo-claw.config.monitorAgentId', 'echo-monitor');
+    setIfChanged('plugins.entries.echo-claw.config.viewerAgentId', 'echo-viewer');
+    setIfChanged('plugins.entries.echo-claw.hooks.allowModelRequest', true);
+    setIfChanged('plugins.entries.echo-claw.hooks.allowConversationAccess', true);
+    setIfChanged('plugins.entries.echo-claw.hooks.allowPromptModification', true);
+
     applyWorkspacePlan([...monitorPlan, ...viewerPlan]); tx.phase = 'WORKSPACE_APPLIED'; writeJson(txFile, tx);
-    setConfigPath('agents.entries.echo-monitor.workspace', monitorWorkspace, { command });
-    setConfigPath('agents.entries.echo-monitor.skills', [], { command });
-    setConfigPath('agents.entries.echo-monitor.tools.allow', ['echo_monitor_session'], { command });
-    setConfigPath('agents.entries.echo-viewer.workspace', viewerWorkspace, { command });
-    setConfigPath('agents.entries.echo-viewer.skills', [], { command });
-    setConfigPath('agents.entries.echo-viewer.tools.deny', ['*'], { command });
-    tx.ownerToolPolicy = addOwnerTool(command); tx.phase = 'CONFIG_APPLIED'; tx.configAfter = snapshotConfig(command); writeJson(txFile, tx);
+    setIfChanged('agents.entries.echo-monitor.workspace', monitorWorkspace);
+    setIfChanged('agents.entries.echo-monitor.skills', []);
+    setIfChanged('agents.entries.echo-monitor.tools.allow', ['echo_monitor_session']);
+    setIfChanged('agents.entries.echo-viewer.workspace', viewerWorkspace);
+    setIfChanged('agents.entries.echo-viewer.skills', []);
+    setIfChanged('agents.entries.echo-viewer.tools.deny', ['*']);
+    tx.ownerToolPolicy = addOwnerTool(command, setIfChanged);
+    if (changed) {
+      const patchFile = path.join(txDir, 'setup-patch.json');
+      writeJson(patchFile, patch);
+      tx.phase = 'CONFIG_PENDING'; writeJson(txFile, tx);
+      runOpenClaw(['config', 'patch', '--file', patchFile], { command });
+    }
+    tx.phase = 'CONFIG_APPLIED'; tx.configAfter = snapshotConfig(command); writeJson(txFile, tx);
     if (!ownerToolPolicy(tx.configAfter['agents.entries.main.tools'].value).ok) throw Object.assign(new Error('Owner tool policy is not ready after configuration'), { code: 'OWNER_TOOL_POLICY_BLOCKED' });
 
     runOpenClaw(['config', 'validate', '--json'], { command });
     const gateway = runOpenClaw(['gateway', 'status', '--deep', '--require-rpc'], { command, allowFailure: true });
     tx.gatewayReachable = gateway.status === 0;
+    if (deferReload) {
+      tx.status = 'COMPLETE'; tx.phase = 'RELOAD_PENDING';
+      tx.completedAt = new Date().toISOString();
+      writeJson(txFile, tx);
+      return { ok: true, status: 'RELOAD_PENDING', transactionDir: txDir, gatewayReachable: tx.gatewayReachable, plan };
+    }
     if (tx.gatewayReachable) {
       const reload = runOpenClaw(['plugins', 'reload', ECHO4_PLUGIN_ID, '--wait', '--json'], { command, allowFailure: true, timeoutMs: 660_000 });
       if (reload.status !== 0) { const e = new Error(`OpenClaw Gateway plugin reload failed: ${reload.stderr || reload.stdout}`); e.code = 'PLUGIN_RELOAD_FAILED'; e.result = reload; throw e; }
@@ -458,6 +515,10 @@ export function install({ command, source = 'local-link', gitRef = null, forceCo
     writeJson(txFile, tx);
     error.transactionDir = txDir; error.rollback = rollback; throw error;
   }
+}
+
+export function setup(options = {}) {
+  return install({ ...options, source: 'setup' });
 }
 
 export function rollbackTransaction({ command, transactionDir, forceUserChanges = false } = {}) {
@@ -503,7 +564,12 @@ export function diagnose({ command, nodeVersion = process.versions.node } = {}) 
   const inspect = probe('runtime-inspect', ['plugins', 'inspect', ECHO4_PLUGIN_ID, '--runtime', '--json']);
   let runtime = null;
   if (inspect.status === 0) {
-    try { runtime = assertRuntimeRegistration(parseJsonOutput(inspect, 'runtime inspect'), { requireGatewayRuntime: true }); }
+    try {
+      const inspection = parseJsonOutput(inspect, 'runtime inspect');
+      report.gatewayRuntime = inspection.gatewayRuntime?.status ?? null;
+      if (report.gatewayRuntime === null) report.cliRuntimeVerified = assertRuntimeRegistration(inspection).ok;
+      runtime = assertRuntimeRegistration(inspection, { requireGatewayRuntime: true });
+    }
     catch (e) { report.runtimeError = { code: e.code ?? 'RUNTIME_INSPECT_ERROR', missing: e.missing ?? [] }; }
   }
   report.runtime = runtime;
@@ -525,18 +591,58 @@ export function diagnose({ command, nodeVersion = process.versions.node } = {}) 
   return report;
 }
 
+export function doctor(options = {}) {
+  const report = diagnose(options);
+  const passed = (id) => report.checks.find((check) => check.id === id)?.ok;
+  let status = 'BLOCKED';
+  if (!report.node.supported || !report.openclaw.supported || !passed('config-validate') || report.plugin?.registered == null) {
+    return { ...report, status, diagnosticStatus: report.status };
+  }
+  if (!report.plugin.registered) status = 'READY_TO_INSTALL';
+  else if (report.plugin.enabled !== false && !['disabled', 'blocked', 'error', 'failed'].includes(report.plugin.status)) {
+    const workspaces = {};
+    for (const role of ['monitor', 'viewer']) {
+      const prefix = `agents.entries.echo-${role}`;
+      const check = { id: `workspace:${role}`, ok: false };
+      try {
+        const workspace = readConfigPath(`${prefix}.workspace`, options).value;
+        const skills = readConfigPath(`${prefix}.skills`, options).value;
+        if (typeof workspace === 'string' && workspace.trim()) {
+          const dir = physicalWorkspace(workspace);
+          workspaces[role] = dir;
+          check.ok = Array.isArray(skills) && skills.length === 0 && ['AGENTS.md', 'SOUL.md'].every((name) =>
+            fileSha256(path.join(dir, name)) === fileSha256(path.join(ROOT, 'agents', role, name)));
+        }
+      } catch (error) {
+        check.errorCode = error.code ?? 'WORKSPACE_CHECK_FAILED';
+      }
+      report.checks.push(check);
+    }
+    const overlap = workspaces.monitor && workspaces.viewer && pathsOverlap(workspaces.monitor, workspaces.viewer);
+    const setupMissing = report.checks.some((check) => /^(?:policy|workspace):/u.test(check.id) && !check.ok);
+    if (overlap || report.checks.some((check) => check.errorCode === 'UNSAFE_WORKSPACE_FILE')) status = 'BLOCKED';
+    else if (setupMissing) status = 'SETUP_REQUIRED';
+    else if (!passed('gateway-rpc')) status = 'RESTART_REQUIRED';
+    else if (report.ok) status = 'READY';
+    else if (passed('runtime-inspect') && report.gatewayRuntime === null && report.cliRuntimeVerified) status = 'RELOAD_PENDING';
+  }
+  return { ...report, ok: status === 'READY', diagnosticStatus: report.status, status };
+}
+
 function usage() {
-  return `ECHO-4 installer\n\nCommands:\n  preflight [--require-gateway] [--json]\n  plan [--json]\n  diagnose [--json]\n  install [--source local-link|git] [--git-ref <ref>] --accept-capabilities [--force-conflicts] [--json]\n  rollback --transaction <dir> [--force-user-changes] [--json]\n\nEnvironment:\n  ECHO_OPENCLAW_BIN  override OpenClaw executable (used by tests too)\n`;
+  return `ECHO-4 installer\n\nCommands:\n  preflight [--source local-link|managed] [--require-gateway] [--json]\n  plan [--json]\n  diagnose [--json]\n  doctor | status [--json]\n  setup --accept-capabilities [--defer-reload] [--json]\n  install [--source local-link|git] [--git-ref <ref>] --accept-capabilities [--force-conflicts] [--json]\n  rollback --transaction <dir> [--force-user-changes] [--json]\n\nEnvironment:\n  ECHO_OPENCLAW_BIN  override OpenClaw executable (used by tests too)\n`;
 }
 
 async function main() {
   const args = process.argv.slice(2), action = args[0]; const command = process.env.ECHO_OPENCLAW_BIN || 'openclaw';
   if (!action || has(args, '--help')) { process.stdout.write(usage()); return; }
   let result;
-  if (action === 'preflight') result = preflight({ command, requireGateway: has(args, '--require-gateway') });
+  if (action === 'preflight') result = preflight({ command, requireGateway: has(args, '--require-gateway'), source: argValue(args, '--source', 'managed') });
   else if (action === 'plan') result = buildPlan({ command });
   else if (action === 'diagnose') result = diagnose({ command });
-  else if (action === 'install') result = install({ command, source: argValue(args, '--source', 'local-link'), gitRef: argValue(args, '--git-ref', null), forceConflicts: has(args, '--force-conflicts'), acceptCapabilities: has(args, '--accept-capabilities') });
+  else if (action === 'doctor' || action === 'status') result = doctor({ command });
+  else if (action === 'setup') result = setup({ command, deferReload: has(args, '--defer-reload'), acceptCapabilities: has(args, '--accept-capabilities'), forceConflicts: has(args, '--force-conflicts') });
+  else if (action === 'install') result = install({ command, source: argValue(args, '--source', 'local-link'), gitRef: argValue(args, '--git-ref', null), deferReload: has(args, '--defer-reload'), forceConflicts: has(args, '--force-conflicts'), acceptCapabilities: has(args, '--accept-capabilities') });
   else if (action === 'rollback') result = rollbackTransaction({ command, transactionDir: argValue(args, '--transaction'), forceUserChanges: has(args, '--force-user-changes') });
   else throw new Error(`unknown action ${action}`);
   if (has(args, '--json')) jsonPrint(result); else process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

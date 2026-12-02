@@ -1,8 +1,14 @@
 # ECHO-4 — formalna bramka realnego hosta
 
-Finalny PASS ECHO-4 wymaga wykonania poniższych punktów na prawdziwym OpenClaw z deklarowanego zakresu `>=2026.11.7 <2026.12.0` z Node mieszczącym się w zakresie ECHO-4 rc.5 (24.16+ na 24.x albo 26.1+ na 26.x).
+Finalny PASS ECHO-4 wymaga wykonania poniższych punktów na prawdziwym OpenClaw z deklarowanego zakresu `>=2026.12.1 <2026.12.2` z Node mieszczącym się w zakresie ECHO-4 RC8 (24.16+ na 24.x albo 26.1+ na 26.x).
 
 Użyj instalatora RC5 z niezależnego checkoutu. Przed H1 przygotuj SDK przez normalną instalację po zgodzie na capabilities, jeżeli świeży checkout zgłasza `LOCAL_SDK_LINK_REQUIRED`. Uruchom maintenance z zewnętrznego terminala. Zapisz `diagnose --json` oraz wersję i commit. Na RC5 w tej sesji H1–H6 nie były wykonywane live.
+
+## H0-A i H0-B — osobne próby instalacji
+
+- H0-A. Zainstaluj sprawdzony pakiet `.tgz` przez PowerShell zgodnie z [INSTALL.md](../../INSTALL.md). Zapisz wersje, wynik Setup i Doctor oraz potwierdź dostępność narzędzia właściciela.
+- H0-B. Na odrębnym czystym profilu zleć agentowi instalację z przypiętego commita GitHuba. Zapisz preflight, wykonanie Setup, wynik odroczonego przeładowania oraz wynik Doctor. Sprawdź dostępność narzędzia w kolejnej turze.
+- Porównaj role agentów, konfigurację workspace, politykę narzędzi, rejestrację hooków i wynik Doctor. Zachowaj potwierdzenia tylko dla prób wykonanych na rzeczywistym hoście.
 
 ## Gate H1 — preflight
 

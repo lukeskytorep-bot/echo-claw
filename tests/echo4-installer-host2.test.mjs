@@ -13,7 +13,7 @@ import { verifySessionEvidence } from '../installer/echo4-live-gateway-smoke.mjs
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fake = path.join(root, 'tests', 'fixtures', 'fake-openclaw.mjs');
 function tmp(){ return fs.mkdtempSync(path.join(os.tmpdir(),'echo4-')); }
-function stateFile(dir, initial={}){ const file=path.join(dir,'state.json'); fs.writeFileSync(file,JSON.stringify({version:'2026.11.7',config:{},installed:false,commands:[],...initial},null,2)); return file; }
+function stateFile(dir, initial={}){ const file=path.join(dir,'state.json'); fs.writeFileSync(file,JSON.stringify({version:'2026.12.1',config:{},installed:false,commands:[],...initial},null,2)); return file; }
 function withFake(file, fn){ const old=process.env.FAKE_OPENCLAW_STATE; process.env.FAKE_OPENCLAW_STATE=file; try{return fn();} finally{ if(old===undefined) delete process.env.FAKE_OPENCLAW_STATE; else process.env.FAKE_OPENCLAW_STATE=old; } }
 function readState(file){return JSON.parse(fs.readFileSync(file,'utf8'));}
 
@@ -88,9 +88,9 @@ test('HOST reachable Gateway without loaded runtime confirmation cannot install 
 });
 
 test('HOST diagnose detects unregistered plugin without any config mutation or reload',()=>{
-  const d=tmp(),f=stateFile(d,{version:'2026.11.12',gateway:true});
+  const d=tmp(),f=stateFile(d,{version:'2026.12.1',gateway:true});
   const r=withFake(f,()=>diagnose({command:fake,nodeVersion:'26.13.1'}));
   assert.equal(r.ok,false); assert.equal(r.status,'PLUGIN_NOT_REGISTERED');
-  assert.equal(r.openclaw.version,'2026.11.12');
+  assert.equal(r.openclaw.version,'2026.12.1');
   const st=readState(f); assert.equal(st.commands.some(a=>['set','unset','install','reload','uninstall','restart','create'].includes(a[1])),false);
 });

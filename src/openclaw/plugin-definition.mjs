@@ -1,4 +1,5 @@
-import { EchoOpenClawAdapter, ECHO_OPENCLAW_COMPAT } from './adapter.mjs';
+import { registerEchoCli } from '../../installer/plugin-cli.mjs';
+import { EchoOpenClawAdapter } from './adapter.mjs';
 import { EchoError } from '../errors.mjs';
 
 const TOOL_PARAMETERS = {
@@ -75,6 +76,9 @@ export function createEchoPluginDefinition() {
       },
     },
     register(api) {
+      const mode = api.registrationMode;
+      if (!mode || ['cli-metadata', 'discovery', 'full'].includes(mode)) registerEchoCli(api);
+      if (mode && !['full', 'tool-discovery'].includes(mode)) return;
       api.registerTool({
         contextVersion: 2,
         create(toolContext) {
@@ -99,7 +103,7 @@ export function createEchoPluginDefinition() {
       api.on('model_call_started', (event, ctx) => { a.handleModelCallStarted(event, ctx); });
       api.on('model_call_ended', (event, ctx) => { a.handleModelCallEnded(event, ctx); });
       api.on('gateway_stop', async () => { a.close(); });
-      api.logger?.info?.(`ECHO-CLAW ECHO-3 loaded; compatibility target ${ECHO_OPENCLAW_COMPAT.tested_release}`);
+      api.logger?.info?.('ECHO-CLAW runtime registered');
     },
   };
 }

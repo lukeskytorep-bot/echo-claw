@@ -1,0 +1,37 @@
+# Install ECHO-CLAW 0.4.0-rc.8
+
+Use Node 24.16+ on 24.x or Node 26.1+ on 26.x. The OpenClaw compatibility range is `>=2026.12.1 <2026.12.2`. Run the commands in the same Windows, Linux, macOS or WSL environment and profile as your Gateway. OpenClaw 2026.11.12 lacks the final model-request hook required for blind Viewer transport. Upgrade the host to 2026.12.1 before loading RC8.
+
+## PowerShell or terminal
+
+Download `presence-beyond-form-echo-claw-0.4.0-rc.8.tgz` and check its SHA-256 against the distributed checksum. Review the publisher, package contents, and `openclaw.plugin.json` capabilities before acknowledging them. The plugin uses model request hooks, prompt modification and conversation read access for the configured RV agents.
+
+```text
+openclaw plugins install "npm-pack:./presence-beyond-form-echo-claw-0.4.0-rc.8.tgz" --force --accept-capabilities
+openclaw echo-claw setup --accept-capabilities --json
+openclaw echo-claw doctor --json
+```
+
+With a pinned release ref reviewed by the owner, the official Git source can replace the first command. Substitute the actual commit or release ref for `REVIEWED_REF`.
+
+```text
+openclaw plugins install "git:github.com/lukeskytorep-bot/echo-claw@REVIEWED_REF" --force --accept-capabilities
+```
+
+Use the host's approval prompts when it requires them. The source confirmation flag is for the reviewed source. Check the inventory before replacing an older or manually installed copy. Launch the Gateway if Doctor reports `RESTART_REQUIRED`, then rerun Doctor. Run the [live host acceptance checks](docs/openclaw/ECHO_4_REAL_HOST_GATE_PL.md) from the source checkout before certifying an installation.
+
+## Instructions for an OpenClaw agent
+
+1. Confirm the requested source and inspect the ECHO-CLAW entry in OpenClaw's inventory. Reuse an existing installation of the same version. Report a different version or unmanaged copy so the owner can decide how to replace it.
+2. Install the reviewed package or pinned Git ref using OpenClaw's native plugin installation. Respect host execution and capability approvals. Reuse approvals already granted for the same source and capabilities.
+3. Run `openclaw echo-claw setup --accept-capabilities --defer-reload --json` with the applicable capability approval. The setup output can report `RELOAD_PENDING`.
+4. In a Gateway-hosted conversation supporting turn yield, use the native OpenClaw `plugins` tool with `action: "reloadAndResume"` and `pluginId: "echo-claw"`. It lets the host end the turn before applying reload and continue with the result. If the tool or action is unavailable, finish the active turn and report `RELOAD_PENDING`. A terminal operator can then run `openclaw plugins reload echo-claw --wait --json` outside the active conversation.
+5. After reload, run Doctor. Report `READY` only if Doctor confirms runtime registration and a loaded Gateway. The first owner invocation should occur in a fresh turn with refreshed tools.
+
+## Recovery
+
+If `openclaw echo-claw` is unavailable, extract the reviewed package to a separate directory and run `node installer/echo4-install.mjs diagnose --json` there. It reports CLI discovery, plugin inventory and host health independently of the plugin command registry. Once the host registers the plugin, the same package can run `node installer/echo4-install.mjs setup --accept-capabilities --json`.
+
+Set `ECHO_OPENCLAW_BIN` to an explicit OpenClaw package directory, JavaScript entry, or native executable when the host uses a wrapper the resolver cannot identify. Use `--source local-link` only for a development checkout. Setup records a transaction directory. To roll back its configuration and workspace changes, run `node installer/echo4-install.mjs rollback --transaction PATH --json`. A setup transaction leaves its separately installed plugin registered.
+
+For Polish instructions see [Instalacja ECHO-4](docs/openclaw/ECHO_4_INSTALLATION_PL.md).

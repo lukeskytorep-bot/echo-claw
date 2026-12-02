@@ -1,6 +1,6 @@
 {
   "name": "@presence-beyond-form/echo-claw",
-  "version": "0.4.0-rc.7",
+  "version": "0.4.0-rc.8",
   "private": true,
   "type": "module",
   "description": "ECHO-CLAW ECHO-4 release candidate: durable Session Core, native OpenClaw integration, installer and real-host validation gates.",
@@ -19,7 +19,8 @@
     "echo4:preflight": "node installer/echo4-install.mjs preflight --require-gateway --json",
     "echo4:diagnose": "node installer/echo4-install.mjs diagnose --json",
     "echo4:plan": "node installer/echo4-install.mjs plan --json",
-    "echo4:self-test": "node installer/echo4-host-self-test.mjs"
+    "echo4:self-test": "node installer/echo4-host-self-test.mjs",
+    "pack:verify": "node tools/verify-distribution.mjs"
   },
   "license": "MIT",
   "repository": {
@@ -27,7 +28,7 @@
     "url": "https://github.com/lukeskytorep-bot/echo-claw.git"
   },
   "peerDependencies": {
-    "openclaw": ">=2026.11.7 <2026.12.0"
+    "openclaw": ">=2026.12.1 <2026.12.2"
   },
   "openclaw": {
     "extensions": [
@@ -37,12 +38,12 @@
       "./dist/index.js"
     ],
     "compat": {
-      "pluginApi": ">=2026.11.7 <2026.12.0",
-      "minGatewayVersion": "2026.11.7"
+      "pluginApi": ">=2026.12.1 <2026.12.2",
+      "minGatewayVersion": "2026.12.1"
     },
     "build": {
-      "openclawVersion": "2026.11.7",
-      "pluginSdkVersion": "2026.11.7"
+      "openclawVersion": "2026.12.1",
+      "pluginSdkVersion": "2026.12.1"
     }
   },
   "files": [
@@ -52,7 +53,6 @@
     "protocol-pack",
     "targets",
     "agents",
-    "docs",
     "installer",
     "openclaw.plugin.json",
     "README.md",
@@ -61,6 +61,10 @@
     "LICENSES",
     "SECURITY.md",
     "CONTRIBUTORS.md",
-    "CITATION.cff"
+    "CITATION.cff",
+    "docs/reference/project-content/protocols",
+    "INSTALL.md",
+    "docs/openclaw/ECHO_4_INSTALLATION_PL.md",
+    "docs/openclaw/ECHO_4_REAL_HOST_GATE_PL.md"
   ]
 }

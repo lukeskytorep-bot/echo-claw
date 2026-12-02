@@ -3,8 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-export const ECHO4_OPENCLAW_MIN = '2026.11.7';
-export const ECHO4_OPENCLAW_MAX_EXCLUSIVE = '2026.12.0';
+export const ECHO4_OPENCLAW_MIN = '2026.12.1';
+export const ECHO4_OPENCLAW_MAX_EXCLUSIVE = '2026.12.2';
 export const ECHO4_PLUGIN_ID = 'echo-claw';
 
 export function parseVersion(text) {
@@ -70,11 +70,16 @@ function packageForEntry(entry) {
 }
 export function resolveOpenClawLaunch(command, { platform = process.platform, env = process.env, node = process.execPath } = {}) {
   const direct = (file, prefix = [], kind = 'native', packageRoot = null) => ({ file, prefix, kind, packageRoot });
+  const explicit = /[\\/]/u.test(command) || path.isAbsolute(command);
+  const local = path.resolve(command);
+  if (fs.statSync(local, { throwIfNoEntry: false })?.isDirectory() && (explicit || command !== 'openclaw')) {
+    const pkg = npmPackageEntry(local);
+    return direct(node, [pkg.entry], 'package-directory', fs.realpathSync(local));
+  }
   if (/\.(?:mjs|cjs|js)$/iu.test(command)) {
     const pkg = packageForEntry(command);
-    return direct(node, [path.resolve(command)], 'node-script', pkg?.root ?? null);
+    return direct(node, [local], 'node-script', pkg?.root ?? null);
   }
-  const explicit = /[\\/]/u.test(command) || path.isAbsolute(command);
   const pathValue = Object.entries(env).find(([key]) => key.toLowerCase() === 'path')?.[1] ?? '';
   const dirs = explicit ? [path.dirname(command)] : String(pathValue).split(platform === 'win32' ? ';' : ':').filter(Boolean).map(x => x.replace(/^"|"$/gu, ''));
   const name = explicit ? path.basename(command) : command;
@@ -82,34 +87,64 @@ export function resolveOpenClawLaunch(command, { platform = process.platform, en
     const appData = Object.entries(env).find(([key]) => key.toLowerCase() === 'appdata')?.[1];
     if (appData) dirs.push(path.join(appData, 'npm'));
   }
-  if (platform !== 'win32') {
-    // POSIX shell and executable shims are supported unchanged; npm's real
-    // JavaScript bin uses the installer Node, not another runtime on PATH.
-    for (const dir of dirs) {
-      const candidate = path.resolve(dir, name);
-      try { fs.accessSync(candidate, fs.constants.X_OK); } catch { continue; }
-      const pkg = packageForEntry(candidate);
-      if (pkg) return direct(node, [pkg.entry], 'posix-npm', pkg.root);
-      break;
-    }
-    return direct(command);
-  }
   const suffix = path.extname(name).toLowerCase();
-  const candidates = suffix ? [name] : [name + '.exe', name + '.cmd', name + '.bat', name + '.ps1'];
+  const candidates = platform !== 'win32' || suffix ? [name] : [name + '.exe', name + '.cmd', name + '.bat', name + '.ps1'];
+  let unrecognizedShim = null;
+  let agentShim = null;
   for (const dir of dirs) for (const candidate of candidates) {
     const full = path.resolve(dir, candidate);
-    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) continue;
-    if (/\.exe$/iu.test(full)) return direct(full);
-    if (!/\.(?:cmd|bat|ps1)$/iu.test(full)) continue;
-    const packageRoot = path.join(dir, 'node_modules', 'openclaw');
-    const manifest = path.join(packageRoot, 'package.json');
-    if (!/^openclaw\.(?:cmd|bat|ps1)$/iu.test(candidate) || !fs.existsSync(manifest)) {
-      throw Object.assign(new Error(`Unsupported Windows CLI shim: ${full}. Specify the OpenClaw JavaScript entry or native executable via ECHO_OPENCLAW_BIN.`), { code: 'UNSUPPORTED_CLI_SHIM' });
+    if (!explicit && /(?:^|[\\/])tmp[\\/]agent-cli(?:[\\/]|$)/iu.test(full)) {
+      if (fs.existsSync(full)) agentShim ??= full;
+      continue;
     }
-    const { entry } = npmPackageEntry(packageRoot);
-    return direct(node, [entry], 'windows-npm', fs.realpathSync(packageRoot));
+    if (!fs.statSync(full, { throwIfNoEntry: false })?.isFile()) continue;
+    if (platform !== 'win32') {
+      try { fs.accessSync(full, fs.constants.X_OK); } catch { continue; }
+      const pkg = packageForEntry(full);
+      if (pkg) return direct(node, [pkg.entry], 'posix-npm', pkg.root);
+    }
+    if (/^openclaw(?:\.(?:cmd|bat|ps1))?$/iu.test(candidate)) {
+      const packageRoot = path.join(dir, 'node_modules', 'openclaw');
+      if (fs.existsSync(path.join(packageRoot, 'package.json'))) {
+        const { entry } = npmPackageEntry(packageRoot);
+        return direct(node, [entry], platform === 'win32' ? 'windows-npm' : 'posix-npm', fs.realpathSync(packageRoot));
+      }
+    }
+    if (platform !== 'win32' || /\.exe$/iu.test(full)) return direct(full);
+    unrecognizedShim ??= full;
+  }
+  if (unrecognizedShim || agentShim) {
+    throw Object.assign(new Error(`Unsupported OpenClaw CLI shim: ${unrecognizedShim ?? agentShim}. Set ECHO_OPENCLAW_BIN to the OpenClaw package directory, JavaScript entry or native executable.`), { code: 'UNSUPPORTED_CLI_SHIM' });
   }
   throw Object.assign(new Error(`OpenClaw CLI not found: ${command}. Run the installer in the same Windows or WSL environment as the Gateway; set ECHO_OPENCLAW_BIN to the actual CLI path if needed.`), { code: 'CLI_NOT_FOUND' });
+}
+
+// Managed installs resolve their own peers. Query package managers only for
+// development checkouts when the resolved native CLI did not expose its root.
+export function resolveLocalSdkPackage(launch, version) {
+  if (launch?.packageRoot || launch?.kind !== 'native') return launch?.packageRoot ?? null;
+  const windows = process.platform === 'win32';
+  const cliDir = path.dirname(launch.file);
+  const localBin = (dir) => dir && path.relative(path.resolve(dir), cliDir) === '';
+  const npmCli = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+  const npmQuery = windows ? [process.execPath, [npmCli, 'root', '-g']] : ['npm', ['root', '-g']];
+  const volta = path.join(process.env.VOLTA_HOME || path.join(os.homedir(), '.volta'), 'bin');
+  const queries = [];
+  if (localBin(volta)) queries.push([path.join(volta, windows ? 'volta.exe' : 'volta'), ['which', 'openclaw']]);
+  if (!windows && localBin(process.env.PNPM_HOME)) queries.push(['pnpm', ['root', '-g']]);
+  queries.push(npmQuery);
+  for (const [file, args] of queries) {
+    const result = spawnSync(file, args, { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    if (result.status !== 0 || !path.isAbsolute(result.stdout.trim())) continue;
+    const output = result.stdout.trim();
+    if (args === npmQuery[1] && !localBin(windows ? path.dirname(output) : path.resolve(output, '..', '..', 'bin'))) continue;
+    const root = args[0] === 'which' ? packageForEntry(output)?.root : path.join(output, 'openclaw');
+    if (!root) continue;
+    try {
+      if (npmPackageEntry(root).version === version) return fs.realpathSync(root);
+    } catch {}
+  }
+  return null;
 }
 
 // Read-only check of the peer resolution from the actual source directory.
@@ -184,7 +219,9 @@ export function parseJsonOutput(result, label = 'OpenClaw JSON') {
 function looksLikeMissingConfig(result) {
   const text = `${result?.stdout ?? ''}
 ${result?.stderr ?? ''}`.trim();
-  return result?.status === 1 && /(?:\b(?:path|key|config|configuration)\b[^\n]{0,120}\bnot\s+found\b|\bnot\s+found\b[^\n]{0,80}\b(?:path|key|config|configuration)\b)/iu.test(text);
+  if (result?.status !== 1) return false;
+  if (/\bConfig path is valid but unset:/iu.test(text)) return true;
+  return /(?:\b(?:path|key|config|configuration)\b[^\n]{0,120}\bnot\s+found\b|\bnot\s+found\b[^\n]{0,80}\b(?:path|key|config|configuration)\b)/iu.test(text);
 }
 
 export function readConfigPath(configPath, opts = {}) {
@@ -239,10 +276,8 @@ export function assertRuntimeRegistration(report, { requireGatewayRuntime = fals
     throw e;
   }
 
-  // OpenClaw 2026.11.x keeps the cold registry status under `plugin.status`,
-  // reports the CLI runtime import separately as top-level `imported`, labels
-  // runtime registrations with `inspectionScope: "cli"`, and (when reachable)
-  // reports the active Gateway independently under `gatewayRuntime`.
+  // The actual 2026.12.1 CLI marks import inside the plugin record.
+  // Import alone can be true even when the runtime registration failed.
   const plugin = report.plugin;
   if (!plugin || typeof plugin !== 'object' || plugin.id !== ECHO4_PLUGIN_ID) {
     const e = new Error('runtime inspection did not identify the echo-claw plugin');
@@ -253,7 +288,7 @@ export function assertRuntimeRegistration(report, { requireGatewayRuntime = fals
     const e = new Error(`runtime inspection reports unusable plugin registry status: ${plugin.status ?? 'missing'}`);
     e.code = 'RUNTIME_REGISTRATION_INCOMPLETE'; e.report = report; throw e;
   }
-  const imported = report.imported === true;
+  const imported = (plugin.imported ?? report.imported) === true;
   if (!imported || report.inspectionScope !== 'cli' || hasFatalRuntimeDiagnostic(report)) {
     const e = new Error('runtime inspection did not report a healthy CLI runtime import for echo-claw');
     e.code = 'RUNTIME_REGISTRATION_INCOMPLETE'; e.report = report; throw e;
