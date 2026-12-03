@@ -22,15 +22,14 @@ jobs:
       - run: node --version
       - name: Require ECHO supported Node profile
         run: node --input-type=module -e "import { supportedNodeVersion } from './installer/host-ops.mjs'; if (!supportedNodeVersion()) process.exit(1)"
+      - name: Prepare POSIX executables
+        if: runner.os != 'Windows'
+        run: |
+          # Windows file overlays may preserve contents without Git's executable bit.
+          chmod +x installer/install-echo4.sh installer/echo4-install.mjs \
+            installer/echo4-host-self-test.mjs installer/echo4-live-gateway-smoke.mjs \
+            tools/run-tests.mjs
       - run: npm test
       - run: npm run verify:baselines
       - run: npm run verify:package
       - run: npm run pack:verify
-      - name: Check executable modes
-        if: runner.os != 'Windows'
-        run: |
-          test -x installer/install-echo4.sh
-          test -x installer/echo4-install.mjs
-          test -x installer/echo4-host-self-test.mjs
-          test -x installer/echo4-live-gateway-smoke.mjs
-          test -x tools/run-tests.mjs

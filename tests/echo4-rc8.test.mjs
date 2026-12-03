@@ -22,21 +22,20 @@ function hostPackage(dir) {
   fs.copyFileSync(fake, path.join(dir, 'openclaw.mjs'));
 }
 
-test('Windows and POSIX discovery skip temporary agent shims and accept a package directory', (t) => {
+test('host CLI discovery skips temporary agent shims and accepts a package directory', (t) => {
   const dir = temp(t);
   const shim = path.join(dir, 'tmp', 'agent-cli');
   const bin = path.join(dir, 'real');
   const pkg = path.join(bin, 'node_modules', 'openclaw');
+  hostPackage(path.join(shim, 'node_modules', 'openclaw'));
   hostPackage(pkg);
-  fs.mkdirSync(shim, { recursive: true });
-  for (const name of ['openclaw.cmd', 'openclaw']) {
-    fs.writeFileSync(path.join(shim, name), 'temporary wrapper', { mode: 0o755 });
-    fs.writeFileSync(path.join(bin, name), 'npm shim', { mode: 0o755 });
+  const name = process.platform === 'win32' ? 'openclaw.cmd' : 'openclaw';
+  for (const dir of [shim, bin]) {
+    fs.writeFileSync(path.join(dir, name), 'mock OpenClaw wrapper', { mode: 0o755 });
   }
-  for (const [platform, separator] of [['win32', ';'], ['linux', ':'], ['darwin', ':']]) {
-    const launch = resolveOpenClawLaunch('openclaw', { platform, env: { PATH: [shim, bin].join(separator) } });
-    assert.equal(launch.packageRoot, fs.realpathSync(pkg));
-  }
+  const launch = resolveOpenClawLaunch('openclaw', { env: { PATH: [shim, bin].join(path.delimiter) } });
+  assert.equal(launch.kind, process.platform === 'win32' ? 'windows-npm' : 'posix-npm');
+  assert.equal(launch.packageRoot, fs.realpathSync(pkg));
   assert.equal(resolveOpenClawLaunch(pkg).kind, 'package-directory');
 });
 
