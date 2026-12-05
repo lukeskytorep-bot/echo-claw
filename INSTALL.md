@@ -28,6 +28,12 @@ Use the host's approval prompts when it requires them. The source confirmation f
 4. In a Gateway-hosted conversation supporting turn yield, use the native OpenClaw `plugins` tool with `action: "reloadAndResume"` and `pluginId: "echo-claw"`. It lets the host end the turn before applying reload and continue with the result. If the tool or action is unavailable, finish the active turn and report `RELOAD_PENDING`. A terminal operator can then run `openclaw plugins reload echo-claw --wait --json` outside the active conversation.
 5. After reload, run Doctor. Report `READY` only if Doctor confirms runtime registration and a loaded Gateway. The first owner invocation should occur in a fresh turn with refreshed tools.
 
+For RV, RCP, RV Lite, and Telepathy, use the session tool for your role and follow its reported state.
+If the tool is unavailable, stop and report the blocker. Never simulate a session from memory.
+For operator diagnostics use `openclaw echo-claw doctor`.
+
+When a Viewer step is rejected for a format error, retrying that step supplies a correction derived from the validator. It can name the expected marker, its position, or its missing payload. The same validation, attempt limit, and checkpoint rules apply to the retry. Viewer reports use the protocol format. OpenClaw parses structured tool arguments before passing them to ECHO-CLAW.
+
 ## Recovery
 
 If `openclaw echo-claw` is unavailable, extract the reviewed package to a separate directory and run `node installer/echo4-install.mjs diagnose --json` there. It reports CLI discovery, plugin inventory and host health independently of the plugin command registry. Once the host registers the plugin, the same package can run `node installer/echo4-install.mjs setup --accept-capabilities --json`.

@@ -177,7 +177,8 @@ export class EchoOpenClawAdapter {
 
     const coreCtx = this.coreContext(binding.owner_principal_id);
     assertCurrent();
-    const attempt = this.core.createAttempt(coreCtx, sessionId, {});
+    const rejected = this.core.getLastRejectedAttemptForCurrentStep(coreCtx, sessionId);
+    const attempt = this.core.createAttempt(coreCtx, sessionId, { retry_of: rejected?.attemptId ?? null });
     this.store.setActiveAttempt(sessionId, { attemptId: attempt.attempt_id, stepInstanceId: attempt.step_instance_id });
     const tasking = this.core.getBlindTasking(coreCtx, sessionId);
     let questions = [];
@@ -185,7 +186,7 @@ export class EchoOpenClawAdapter {
     const recovery = this.store.getRecovery(sessionId)?.recovery_context ?? null;
     const internalSession = this.core.getSession(coreCtx, sessionId);
     const adjuncts = this.core.getFrozenAdjuncts(coreCtx, sessionId).filter((a) => a.step_instance_id === internalSession.last_accepted_step_instance_id);
-    const message = renderViewerPrompt({ session: internalSession, tasking, telepathyQuestions: questions, recoveryContext: recovery, adjuncts });
+    const message = renderViewerPrompt({ session: internalSession, tasking, telepathyQuestions: questions, recoveryContext: recovery, adjuncts, previousValidation: rejected ?? undefined });
     assertCurrent();
     let launched;
     try {
@@ -238,7 +239,7 @@ export class EchoOpenClawAdapter {
     const recorded = this.core.recordAttemptResponse(coreCtx, binding.current_attempt_id, text, { transport_attempt_id: transport.transport_attempt_id, supportVerifier: strictT10SupportVerifier });
     if (!recorded.validation.ok) {
       this.store.clearActiveAttempt(sessionId, binding.current_attempt_id);
-      return { status: 'REJECTED', errors: recorded.validation.errors, session: this.core.getSession(ctx, sessionId) };
+      return { status: 'REJECTED', errors: recorded.validation.errors, ...(recorded.validation.formatIssue ? { formatIssue: recorded.validation.formatIssue } : {}), session: this.core.getSession(ctx, sessionId) };
     }
     this.core.acceptAttempt(coreCtx, binding.current_attempt_id);
     this.store.clearActiveAttempt(sessionId, binding.current_attempt_id);

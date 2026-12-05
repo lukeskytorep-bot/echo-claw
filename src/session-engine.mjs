@@ -314,6 +314,15 @@ export class EchoSessionEngine {
     return this.getSession(ctx, sessionId);
   }
 
+  getLastRejectedAttemptForCurrentStep(ctx, sessionId) {
+    this.authority.requireRole(ctx, ['session_core', 'admin']);
+    const session = this.getSession(ctx, sessionId);
+    const attempt = this.db.attemptsForStep(sessionId, session.current_step_instance_id).at(-1);
+    if (attempt?.status !== 'REJECTED') return null;
+    const validation = JSON.parse(attempt.validation_json);
+    return { attemptId: attempt.attempt_id, formatIssue: validation?.formatIssue, errors: validation?.errors };
+  }
+
   createAttempt(ctx, sessionId, { retry_of = null } = {}) {
     this.authority.requireRole(ctx, ['session_core', 'admin']);
     const session = this.getSession(ctx, sessionId);

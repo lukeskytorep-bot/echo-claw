@@ -47,7 +47,47 @@ function markersFor(validatorId, runtime = {}) {
   throw new EchoError('UNSUPPORTED_VIEWER_VALIDATOR', `no OpenClaw prompt contract for ${validatorId}`);
 }
 
-export function renderViewerPrompt({ session, tasking, telepathyQuestions = [], recoveryContext = null, adjuncts = [] }) {
+function formatRetryInstruction({ formatIssue, errors = [] } = {}) {
+  const marker = (name) => typeof name === 'string' && /^[A-Z0-9_.:-]+$/u.test(name) ? `[[ECHO:${name}]]` : null;
+  const expected = marker(formatIssue?.expected);
+  switch (formatIssue?.code) {
+    case 'TEXT_BEFORE_MARKER':
+      return `Text appeared before the first marker. Start directly with ${expected ?? 'one of the required opening markers'}. Omit introductions and Markdown code fences.`;
+    case 'MARKER_SEQUENCE': {
+      const actual = marker(formatIssue.actual);
+      const position = formatIssue.position;
+      if (!Number.isSafeInteger(position) || position < 1) return 'Use the exact marker order in the output contract.';
+      if (!expected) return `An extra marker appeared at position ${position}. End the response after the last required block.`;
+      const problem = actual ? `Found ${actual}` : formatIssue.missing ? 'The response ended' : 'Found an invalid or unexpected marker';
+      return `${problem} at position ${position}. Put ${expected} there and follow the order below.`;
+    }
+    case 'EMPTY_PAYLOAD':
+      return expected
+        ? `${expected} is missing its payload. Put the required data after that marker.`
+        : 'A required marker is missing its payload. Put the required data after each marker as specified below.';
+    case 'RCP_MOVE_FORMAT':
+      return 'Phase 5.4 markers were invalid. When Phase 5.4 is activated, use 2–5 moves numbered consecutively from MOVE:1.';
+    case 'RCP_OUTCOME_REQUIRED':
+      return 'Phase 6 requires exactly one outcome marker. Select one of the two allowed markers below.';
+    case 'RCP_OUTCOME_PAYLOAD':
+      return 'The Phase 6 outcome marker had a payload. Return only the selected marker.';
+    case 'MISSING_SKETCH':
+      return 'The functional sketch was missing. Start with [[ECHO:RVL:FUNCTIONAL_SKETCH:1]] and include the sketch.';
+    case 'T10_SENTENCE_FORMAT':
+      return 'Use 3–5 short sentences and put source tags after each sentence. Omit other text.';
+    case 'T10_SOURCE_REFERENCE':
+      return 'A source reference was invalid. Cite only available blind steps that support the sentence.';
+    case 'EMPTY_RESPONSE':
+      return 'The response was empty. Write the required response described below.';
+  }
+  // Old validation records have no structured issue. Never insert their raw text.
+  if (errors.includes('unparsed text before first ECHO marker')) return 'Start directly with the first required ECHO marker. Omit introductions and Markdown code fences.';
+  if (errors.includes('marker sequence mismatch')) return 'Use the exact required markers in order. Include all required markers and omit extra ones.';
+  if (errors.some((error) => error.startsWith('empty payload:'))) return 'Put the required data after each marker that expects a payload.';
+  return null;
+}
+
+export function renderViewerPrompt({ session, tasking, telepathyQuestions = [], recoveryContext = null, adjuncts = [], previousValidation }) {
   const protocol = resolveProtocol(session.protocol_id, session.protocol_version);
   const step = stepById(protocol, session.current_step_id);
   if (step.expected_output.validator_id === 'engine.blind-complete.v1') throw new EchoError('ENGINE_STEP', 'blind-complete is engine-owned');
@@ -78,6 +118,8 @@ export function renderViewerPrompt({ session, tasking, telepathyQuestions = [], 
     lines.push('', 'FROZEN NEUTRAL ADJUNCT PROBES — address them only within the current canonical phase, without replacing or skipping canonical requirements:');
     adjuncts.forEach((a,i)=>lines.push(`${i+1}. ${a.instruction_text}`));
   }
+  const retryHint = formatRetryInstruction(previousValidation);
+  if (retryHint) lines.push('', 'FORMAT RETRY — the previous response for this step was rejected:', retryHint);
   lines.push('', 'OUTPUT CONTRACT: use the exact marker order below. Do not place prose outside the required structure.');
   lines.push(...markersFor(step.expected_output.validator_id, { taskingQuestionCount: telepathyQuestions.length }));
   return lines.join('\n');

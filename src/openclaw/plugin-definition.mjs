@@ -25,6 +25,12 @@ const TOOL_PARAMETERS = {
   required: ['action'],
 };
 
+const sessionGuidance = (toolName) => [
+  `For Remote Viewing (RV), RCP, RV Lite, or Telepathy, use ${toolName}.`,
+  'Follow the state returned by the tool. If the tool is unavailable, stop and report the blocker; never simulate an RV step from memory.',
+  'For operator diagnostics, use openclaw echo-claw doctor.',
+].join('\n');
+
 function resultEnvelope(value) {
   return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }], details: value };
 }
@@ -84,9 +90,9 @@ export function createEchoPluginDefinition() {
         create(toolContext) {
           if (toolContext.senderIsOwner !== true || !toolContext.requesterSenderId || toolContext.agentId !== (api.pluginConfig?.ownerAgentId ?? 'main')) return null;
           const a = getAdapter(api);
-          return createConcreteTool({ name: 'echo_owner_session', description: 'Create and conduct ECHO-CLAW sessions as the host-verified human owner. Authority is derived from OpenClaw runtime context, never tool arguments.', adapter: a, coreContextFactory: (tc) => a.ownerContext(tc), toolContext });
+          return createConcreteTool({ name: 'echo_owner_session', description: 'Create and conduct blind Remote Viewing (RV), RCP, RV Lite, and Telepathy sessions as the OpenClaw-verified owner.', adapter: a, coreContextFactory: (tc) => a.ownerContext(tc), toolContext });
         },
-      }, { name: 'echo_owner_session' });
+      }, { name: 'echo_owner_session', promptGuidance: sessionGuidance('echo_owner_session') });
 
       api.registerTool({
         contextVersion: 2,
@@ -95,10 +101,18 @@ export function createEchoPluginDefinition() {
           const a = getAdapter(api);
           return createConcreteTool({ name: 'echo_monitor_session', description: 'Conduct ECHO-CLAW sessions as the configured blind AI Monitor for the host-trusted requester. Core owner binding and conductor mode remain authoritative.', adapter: a, coreContextFactory: (tc) => a.monitorContext(tc), toolContext });
         },
-      }, { name: 'echo_monitor_session' });
+      }, { name: 'echo_monitor_session', promptGuidance: sessionGuidance('echo_monitor_session') });
 
       if (api.registrationMode && api.registrationMode !== 'full') return;
       const a = getAdapter(api);
+      api.on('before_prompt_build', (_event, ctx) => {
+        if (ctx.agentId === (api.pluginConfig?.viewerAgentId ?? 'echo-viewer')) return;
+        const isOwnerAgent = ctx.agentId === (api.pluginConfig?.ownerAgentId ?? 'main');
+        const isMonitorAgent = ctx.agentId === (api.pluginConfig?.monitorAgentId ?? 'echo-monitor');
+        if (isOwnerAgent || isMonitorAgent) {
+          return { appendSystemContext: 'For ECHO-CLAW RV, RCP, RV Lite, or Telepathy: if the required ECHO session tool is unavailable, stop and report the blocker. Never simulate the session from memory.' };
+        }
+      });
       api.on('before_model_request', async (event, ctx) => a.handleBeforeModelRequest(event, ctx), { priority: 1000, timeoutMs: 10000 });
       api.on('model_call_started', (event, ctx) => { a.handleModelCallStarted(event, ctx); });
       api.on('model_call_ended', (event, ctx) => { a.handleModelCallEnded(event, ctx); });

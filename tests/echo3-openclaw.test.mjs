@@ -8,6 +8,7 @@ import { createEchoPluginDefinition } from '../src/openclaw/plugin-definition.mj
 import { EchoOpenClawAdapter } from '../src/openclaw/adapter.mjs';
 import { EchoOpenClawStore } from '../src/openclaw/integration-store.mjs';
 import { renderViewerPrompt, strictT10SupportVerifier } from '../src/openclaw/prompt-renderer.mjs';
+import { validateResponse } from '../src/response-validator.mjs';
 import { resolveProtocol } from '../src/protocol-runtime.mjs';
 
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'echo3-')); }
@@ -44,7 +45,7 @@ function viewerReplyFor(message) {
   if (/Step: telepathy\.t10/u.test(message)) return 'calm. [SRC:T1]\nstill. [SRC:T2]\nquiet. [SRC:T3]';
   return 'READY';
 }
-function makeMockApi({ dataDir=tmp(), retryFirstRun=false, doubleSuccessFirstRun=false, skipModelHooks=false, mismatchedEndCallId=false, pendingRuns=false }={}) {
+function makeMockApi({ dataDir=tmp(), retryFirstRun=false, doubleSuccessFirstRun=false, skipModelHooks=false, mismatchedEndCallId=false, pendingRuns=false, viewerReply=(message) => viewerReplyFor(message) }={}) {
   const tools=[]; const hooks=new Map(); const runs=new Map(); const generations=new Map(); const runCalls=[]; let runSeq=0; let providerSends=0;
   const api={
     registrationMode:'full',
@@ -82,7 +83,7 @@ function makeMockApi({ dataDir=tmp(), retryFirstRun=false, doubleSuccessFirstRun
               await invoke('model_call_ended',{runId,callId:mismatchedEndCallId ? `${runId}-unrelated` : `${runId}-c1`,outcome:'ok',upstreamRequestIdHash:`hash-${runSeq}`});
             }
           } else providerSends+=1;
-          runs.set(runId,pendingRuns ? {status:'pending'} : {status:'ok',terminalReply:{text:viewerReplyFor(opts.message)}});
+          runs.set(runId,pendingRuns ? {status:'pending'} : {status:'ok',terminalReply:{text:viewerReply(opts.message, runSeq)}});
           return {runId,sessionKey:opts.sessionKey};
         },
         async waitForRun({runId}) { return runs.get(runId) ?? {status:'error',error:'missing run'}; },
@@ -113,6 +114,124 @@ test('E3-T04 model parameters contain no authority identity fields',()=>{ const 
 test('E3-T05 created session is owner-bound and target identity redacted',async()=>{ const api=makeMockApi(); register(api); const t=toolFor(api,'echo_owner_session',ownerCtx('user-A')); const s=await call(t,createParams()); assert.equal(s.state,'VIEWER_READY'); assert.equal(s.target_id,null); assert.equal('owner_principal_id' in s,false); });
 test('E3-T06 blind Viewer prompt contains no target identity/content',async()=>{ const api=makeMockApi(); register(api); const t=toolFor(api,'echo_owner_session',ownerCtx()); const s=await call(t,createParams()); await call(t,{action:'start',session_id:s.session_id}); await call(t,{action:'run_next',session_id:s.session_id}); const prompt=api._runCalls[0].message; assert.equal(/target_\d+|long-\d+|location-\d+|activity-\d+/iu.test(prompt),false); assert.equal(prompt.includes('TARGET_RESERVED'),false); });
 test('E3-T07 every normal Viewer provider request gets durable transport proof and accepted response',async()=>{ const dir=tmp(); const api=makeMockApi({dataDir:dir}); register(api); const t=toolFor(api,'echo_owner_session',ownerCtx()); const s=await call(t,createParams()); await call(t,{action:'start',session_id:s.session_id}); const r=await call(t,{action:'run_next',session_id:s.session_id}); assert.equal(r.status,'ACCEPTED'); assert.equal(api.providerSends,1); });
+test('a rejected Viewer format receives a fixed hint only on retry of the same step', async () => {
+  const unrelatedText = 'Do not echo this rejected response';
+  const api = makeMockApi({
+    viewerReply: (message, run) => (run === 2 ? unrelatedText + '\n```text\n' : '') + viewerReplyFor(message),
+  });
+  register(api);
+  const tool = toolFor(api, 'echo_owner_session', ownerCtx());
+  const { session_id } = await call(tool, createParams());
+  await call(tool, { action: 'start', session_id });
+
+  assert.equal((await call(tool, { action: 'run_next', session_id })).status, 'ACCEPTED');
+  const rejection = await call(tool, { action: 'run_next', session_id });
+  assert.equal(rejection.status, 'REJECTED');
+  assert.deepEqual(rejection.formatIssue, { code: 'TEXT_BEFORE_MARKER', expected: 'RVL:TOUCH:1' });
+  assert.equal(api.providerSends, 2);
+
+  const reopened = new EchoOpenClawAdapter({ api, config: api.pluginConfig });
+  try {
+    const saved = reopened.core.getLastRejectedAttemptForCurrentStep(reopened.coreContext('user-A'), session_id);
+    assert.deepEqual(saved.formatIssue, rejection.formatIssue);
+  } finally {
+    reopened.close();
+  }
+  assert.doesNotMatch(api._runCalls[1].message, /FORMAT RETRY/u);
+
+  assert.equal((await call(tool, { action: 'run_next', session_id })).status, 'ACCEPTED');
+  assert.match(api._runCalls[2].message, /FORMAT RETRY.*\nText appeared before the first marker\. Start directly with \[\[ECHO:RVL:TOUCH:1\]\]/u);
+  assert.ok(!api._runCalls[2].message.includes(unrelatedText));
+  assert.equal((await call(tool, { action: 'continue', session_id })).checkpoint_pending, false);
+  assert.equal((await call(tool, { action: 'run_next', session_id })).status, 'ACCEPTED');
+  assert.equal(api.providerSends, 4);
+  assert.doesNotMatch(api._runCalls[3].message, /FORMAT RETRY/u);
+});
+
+test('format guidance does not bypass the Viewer attempt limit', async () => {
+  const api = makeMockApi({
+    viewerReply: (message, run) => (run > 1 ? 'Unexpected introduction\n' : '') + viewerReplyFor(message),
+  });
+  register(api);
+  const tool = toolFor(api, 'echo_owner_session', ownerCtx());
+  const { session_id } = await call(tool, createParams());
+  await call(tool, { action: 'start', session_id });
+  assert.equal((await call(tool, { action: 'run_next', session_id })).status, 'ACCEPTED');
+  assert.equal((await call(tool, { action: 'run_next', session_id })).status, 'REJECTED');
+  assert.equal((await call(tool, { action: 'run_next', session_id })).status, 'REJECTED');
+  assert.equal((await call(tool, { action: 'run_next', session_id })).error.code, 'LOGICAL_ATTEMPT_LIMIT');
+  assert.equal(api.providerSends, 3);
+});
+
+test('format diagnostics name the expected marker without echoing unknown marker text', () => {
+  const valid = '[[ECHO:RCP:RAPID_CONTACT]] mass\n[[ECHO:RCP:VECTOR_ORBIT]] still\n[[ECHO:RCP:FUNCTIONAL_SKETCH]] [x]';
+  const validate = (text) => validateResponse('rcp.phase2to4.v1', text);
+  const known = validate(valid.replace('RCP:VECTOR_ORBIT', 'RCP:FUNCTIONAL_SKETCH'));
+  assert.deepEqual(known.formatIssue, {
+    code: 'MARKER_SEQUENCE', position: 2, expected: 'RCP:VECTOR_ORBIT', actual: 'RCP:FUNCTIONAL_SKETCH', missing: false,
+  });
+  const unknown = validate(valid.replace('RCP:VECTOR_ORBIT', 'DO NOT REPEAT THIS'));
+  assert.deepEqual(unknown.formatIssue, {
+    code: 'MARKER_SEQUENCE', position: 2, expected: 'RCP:VECTOR_ORBIT', actual: null, missing: false,
+  });
+  const empty = validate(valid.replace('still', ''));
+  assert.deepEqual(empty.formatIssue, { code: 'EMPTY_PAYLOAD', expected: 'RCP:VECTOR_ORBIT' });
+  const oldValidation = { errors: ['marker sequence mismatch'] };
+  const render = (previousValidation) => renderViewerPrompt({
+    session: { protocol_id: 'rcp', protocol_version: '1.5a', current_step_id: 'rcp.phase2', language: 'pl' },
+    tasking: { tasking_mode: 'no_code' },
+    previousValidation,
+  });
+  assert.match(render(known), /Found \[\[ECHO:RCP:FUNCTIONAL_SKETCH\]\] at position 2\. Put \[\[ECHO:RCP:VECTOR_ORBIT\]\]/u);
+  assert.doesNotMatch(render(unknown), /DO NOT REPEAT THIS/u);
+  assert.match(render(empty), /\[\[ECHO:RCP:VECTOR_ORBIT\]\] is missing its payload/u);
+  assert.match(render(oldValidation), /Use the exact required markers in order/u);
+  assert.equal(validate(valid).formatIssue, undefined);
+});
+
+test('audit diagnostics name the empty RCP move and first misnumbered RV Lite sketch', () => {
+  const phase5 = [
+    '[[ECHO:RCP:5.1]] movement', '[[ECHO:RCP:5.2:T1]] before', '[[ECHO:RCP:5.2:T2]] now',
+    '[[ECHO:RCP:5.2:T3]] after', '[[ECHO:RCP:5.3]] anomaly',
+    '[[ECHO:RCP:5.4:MOVE:1]] forward', '[[ECHO:RCP:5.4:MOVE:2]]',
+  ].join('\n');
+  const move = validateResponse('rcp.phase5.v1', phase5);
+  assert.equal(move.ok, false);
+  assert.deepEqual(move.formatIssue, { code: 'EMPTY_PAYLOAD', expected: 'RCP:5.4:MOVE:2' });
+  assert.match(renderViewerPrompt({
+    session: { protocol_id: 'rcp', protocol_version: '1.5a', current_step_id: 'rcp.phase5' },
+    tasking: { tasking_mode: 'no_code' },
+    previousValidation: move,
+  }), /\[\[ECHO:RCP:5.4:MOVE:2\]\] is missing its payload/u);
+
+  const sketch = validateResponse('rv-lite.step4.v1', '[[ECHO:RVL:FUNCTIONAL_SKETCH:2]] [x]\n[[ECHO:WRONG]] [y]');
+  assert.equal(sketch.ok, false);
+  assert.deepEqual(sketch.formatIssue, { code: 'MARKER_SEQUENCE', position: 1, expected: 'RVL:FUNCTIONAL_SKETCH:1' });
+});
+
+test('owner-facing prompt fallback still stops simulation when identity hides the tool', () => {
+  const api = makeMockApi();
+  register(api);
+  assert.equal(toolFor(api, 'echo_owner_session', { agentId: 'main', senderIsOwner: true }), null);
+  const [hook] = api._hooks.get('before_prompt_build');
+  assert.match(hook.handler({}, { agentId: 'main' }).appendSystemContext, /stop and report the blocker/u);
+  assert.match(hook.handler({}, { agentId: 'echo-monitor' }).appendSystemContext, /Never simulate/u);
+  assert.equal(hook.handler({}, { agentId: 'echo-viewer' }), undefined);
+  assert.equal(hook.handler({}, { agentId: 'unrelated' }), undefined);
+});
+
+test('each session tool exposes three lines of OpenClaw prompt guidance for its own role', () => {
+  const api = makeMockApi();
+  register(api);
+  for (const { opts } of api._tools) {
+    const lines = opts.promptGuidance.split('\n');
+    assert.equal(lines.length, 3);
+    assert.ok(lines[0].includes(opts.name));
+    assert.match(lines[1], /stop and report the blocker/u);
+    assert.match(lines[2], /openclaw echo-claw doctor/u);
+  }
+});
+
 test('E3-T08 provider retry creates a second physical receipt without losing logical attempt',async()=>{ const api=makeMockApi({retryFirstRun:true}); const def=register(api); const t=toolFor(api,'echo_owner_session',ownerCtx()); const s=await call(t,createParams()); await call(t,{action:'start',session_id:s.session_id}); const r=await call(t,{action:'run_next',session_id:s.session_id}); assert.equal(r.status,'ACCEPTED'); assert.equal(api.providerSends,2); });
 test('E3-T09 pre-dispatch receipt failure blocks simulated provider send',async()=>{ const api=makeMockApi(); register(api); const t=toolFor(api,'echo_owner_session',ownerCtx()); const s=await call(t,createParams()); await call(t,{action:'start',session_id:s.session_id}); const adapterHook=api._hooks.get('before_model_request')[0]; const original=adapterHook.handler; adapterHook.handler=async()=>{ throw Object.assign(new Error('disk fail'),{code:'WRITE_FAIL'}); }; const r=await call(t,{action:'run_next',session_id:s.session_id}); assert.equal(r.ok,false); assert.equal(r.error.code,'WRITE_FAIL'); assert.equal(api.providerSends,0); adapterHook.handler=original; });
 test('E3-T10 Viewer subagent is always launched with tools disabled',async()=>{ const api=makeMockApi(); register(api); const t=toolFor(api,'echo_owner_session',ownerCtx()); const s=await call(t,createParams()); await call(t,{action:'start',session_id:s.session_id}); await call(t,{action:'run_next',session_id:s.session_id}); assert.equal(api._runCalls[0].disableTools,true); assert.equal(api._runCalls[0].promptMode,'minimal'); assert.equal(api._runCalls[0].deliver,false); });
