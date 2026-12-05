@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { doctor, preflight, rollbackTransaction, setup } from '../installer/echo4-install.mjs';
+import { buildPlan, doctor, preflight, rollbackTransaction, setup } from '../installer/echo4-install.mjs';
 import { assertRuntimeRegistration, resolveOpenClawLaunch } from '../installer/host-ops.mjs';
 import { createEchoPluginDefinition } from '../src/openclaw/plugin-definition.mjs';
 
@@ -73,6 +73,7 @@ test('managed setup is repeatable, defers reload and rolls back without uninstal
   assert.equal(doctor(opts).status, 'SETUP_REQUIRED');
   const first = setup(opts);
   assert.equal(first.status, 'RELOAD_PENDING');
+  assert.equal(first.training.advisorStatus, 'ADVISOR_NOT_CONFIGURED');
   assert.equal(doctor(opts).status, 'RELOAD_PENDING');
   const writes = state().commands.filter((command) => command[1] === 'patch').length;
   assert.equal(writes, 1);
@@ -103,4 +104,65 @@ test('OpenClaw 2026.12.1 reports plugin import inside its runtime record', () =>
     { code: 'RUNTIME_REGISTRATION_INCOMPLETE' });
   assert.throws(() => assertRuntimeRegistration({ ...report, gatewayRuntime: null }, { requireGatewayRuntime: true }),
     { code: 'RUNTIME_REGISTRATION_INCOMPLETE' });
+});
+
+test('E5-1 binds a native Advisor and rolls back only ECHO changes', (t) => {
+  const dir = temp(t);
+  const stateFile = path.join(dir, 'host.json');
+  const advisorWorkspace = path.join(dir, 'advisor');
+  const advisorFile = path.join(advisorWorkspace, 'ECHO-ADVISOR.md');
+  fs.mkdirSync(advisorWorkspace);
+  fs.writeFileSync(path.join(advisorWorkspace, 'AGENTS.md'), 'Existing agent instructions');
+  fs.writeFileSync(path.join(advisorWorkspace, 'MEMORY.md'), 'Existing memory');
+  const advisor = { workspace: advisorWorkspace, model: 'openai/test-model' };
+  const host = { installed: true, pluginVersion: '0.4.0-rc.8', missingProviders: { advisor: ['openai'] },
+    config: { agents: { defaults: { model: { primary: 'openai/test-model' } }, entries: {
+      advisor, 'echo-monitor': { model: { primary: 'other/monitor' } },
+    } } } };
+  fs.writeFileSync(stateFile, JSON.stringify(host));
+  const saved = process.env.FAKE_OPENCLAW_STATE;
+  process.env.FAKE_OPENCLAW_STATE = stateFile;
+  t.after(() => {
+    if (saved === undefined) delete process.env.FAKE_OPENCLAW_STATE;
+    else process.env.FAKE_OPENCLAW_STATE = saved;
+  });
+  const state = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  const opts = { command: fake, nodeVersion: '24.22.1', deferReload: true, acceptCapabilities: true,
+    transactionRoot: path.join(dir, 'transactions'), monitorWorkspace: path.join(dir, 'm'),
+    viewerWorkspace: path.join(dir, 'v'), dataDir: path.join(dir, 'data') };
+  assert.throws(() => buildPlan({ ...opts, advisorAgentId: 'echo-monitor' }), { code: 'ADVISOR_ID_INVALID' });
+  assert.throws(() => buildPlan({ ...opts, advisorAgentId: 'missing' }), { code: 'ADVISOR_NOT_FOUND' });
+  fs.writeFileSync(stateFile, JSON.stringify({ ...host, config: { agents: { entries: {
+    advisor: { ...advisor, agentDir: path.join(dir, 'm', 'overlap') },
+  } } } }));
+  assert.throws(() => buildPlan({ ...opts, advisorAgentId: 'advisor' }), { code: 'ADVISOR_PATH_OVERLAP' });
+  fs.writeFileSync(stateFile, JSON.stringify(host));
+  fs.mkdirSync(opts.viewerWorkspace);
+  const alias = path.join(dir, 'alias');
+  fs.symlinkSync(opts.viewerWorkspace, alias, 'junction');
+  const aliasHost = structuredClone(host);
+  aliasHost.config.agents.entries.advisor.workspace = alias;
+  fs.writeFileSync(stateFile, JSON.stringify(aliasHost));
+  assert.throws(() => buildPlan({ ...opts, advisorAgentId: 'advisor' }), { code: 'ADVISOR_PATH_OVERLAP' });
+  fs.writeFileSync(stateFile, JSON.stringify(host));
+  const install = setup({ ...opts, advisorAgentId: 'advisor' });
+  assert.equal(install.training.advisorStatus, 'ADVISOR_CONFIGURED');
+  assert.equal(install.training.roles.monitor.model, 'other/monitor');
+  assert.equal(install.training.roles.viewer.model, 'openai/test-model');
+  assert.match(install.training.advisorModelHint, /Credential independence is unverified/u);
+  assert.equal(install.training.fullTrainingAvailable, false);
+  assert.match(fs.readFileSync(advisorFile, 'utf8'), /independent mentor/u);
+  const diag = doctor(opts);
+  assert.equal(diag.status, 'READY');
+  assert.equal(diag.training.advisorStatus, 'ADVISOR_AUTH_REQUIRED');
+  assert.deepEqual(diag.training.roles.advisor.missingProviders, ['openai']);
+  const patches = state().commands.filter((command) => command[1] === 'patch').length;
+  assert.equal(setup(opts).training.advisorStatus, 'ADVISOR_CONFIGURED');
+  assert.equal(state().commands.filter((command) => command[1] === 'patch').length, patches);
+  assert.equal(rollbackTransaction({ command: fake, transactionDir: install.transactionDir }).ok, true);
+  assert.equal(fs.existsSync(advisorFile), false);
+  assert.equal(fs.readFileSync(path.join(advisorWorkspace, 'AGENTS.md'), 'utf8'), 'Existing agent instructions');
+  assert.equal(fs.readFileSync(path.join(advisorWorkspace, 'MEMORY.md'), 'utf8'), 'Existing memory');
+  assert.deepEqual(state().config.agents.entries.advisor, advisor);
+  assert.equal(state().config.plugins?.entries?.['echo-claw']?.config?.advisorAgentId, undefined);
 });

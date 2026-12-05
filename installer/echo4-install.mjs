@@ -166,12 +166,105 @@ function workspaceOverlap(a, b) {
   return pathsOverlap(normalizedWorkspace(a), normalizedWorkspace(b)) || pathsOverlap(physicalWorkspace(a), physicalWorkspace(b));
 }
 
-export function buildPlan({ command, monitorWorkspace = DEFAULT_MONITOR_WORKSPACE, viewerWorkspace = DEFAULT_VIEWER_WORKSPACE, dataDir = DEFAULT_DATA_DIR } = {}) {
+const ADVISOR_INSTRUCTIONS = 'ECHO-ADVISOR.md';
+const ADVISOR_SOURCE = path.join(ROOT, 'agents', 'advisor');
+const advisorIdPattern = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
+const managedRoles = { owner: 'main', monitor: 'echo-monitor', viewer: 'echo-viewer' };
+const advisorSetupHint = 'Create or choose a separate OpenClaw agent, then run openclaw echo-claw setup --advisor-agent <id> --accept-capabilities.';
+
+function listAgents(command) {
+  const result = runOpenClaw(['agents', 'list', '--json'], { command, allowFailure: true });
+  const inventory = result.status === 0 ? parseJsonOutput(result, 'agent list') : null;
+  if (!Array.isArray(inventory) || inventory.some(agent => !agent || typeof agent.id !== 'string')) {
+    throw Object.assign(new Error('Cannot verify the OpenClaw agent inventory'), { code: 'AGENT_INVENTORY_UNVERIFIED' });
+  }
+  const agents = new Map(inventory.map(agent => [agent.id, agent]));
+  if (agents.size !== inventory.length) throw Object.assign(new Error('OpenClaw returned duplicate agent IDs'), { code: 'AGENT_INVENTORY_UNVERIFIED' });
+  return agents;
+}
+
+function checkAdvisor(agentId, agents, { monitorWorkspace, viewerWorkspace, dataDir }) {
+  if (agentId === undefined) return null;
+  if (typeof agentId !== 'string' || !advisorIdPattern.test(agentId) || Object.values(managedRoles).includes(agentId)) {
+    throw Object.assign(new Error('Choose a valid Advisor agent ID distinct from Owner, Monitor and Viewer.'), { code: 'ADVISOR_ID_INVALID' });
+  }
+  const advisor = agents.get(agentId);
+  if (!advisor) throw Object.assign(new Error('Create the Advisor in OpenClaw before binding it to ECHO.'), { code: 'ADVISOR_NOT_FOUND' });
+  const verifyPath = (value) => {
+    if (typeof value !== 'string' || !value.trim() || !path.isAbsolute(expandHome(value))) {
+      throw Object.assign(new Error('OpenClaw did not report an absolute role directory.'), { code: 'ADVISOR_PATH_UNVERIFIED' });
+    }
+    return value;
+  };
+  const workspace = verifyPath(advisor.workspace);
+  const agentDir = verifyPath(advisor.agentDir);
+  const owner = agents.get(managedRoles.owner);
+  const reserved = [monitorWorkspace, viewerWorkspace, dataDir];
+  if (owner) reserved.push(verifyPath(owner.workspace));
+  for (const id of Object.values(managedRoles)) reserved.push(verifyPath(agents.get(id)?.agentDir ?? statePath(`agents/${id}/agent`)));
+  if (workspaceOverlap(workspace, agentDir) || reserved.some(dir => workspaceOverlap(workspace, dir) || workspaceOverlap(agentDir, dir))) {
+    throw Object.assign(new Error('Advisor workspace and state directory must be physically separate from each other, other roles and ECHO data.'), { code: 'ADVISOR_PATH_OVERLAP' });
+  }
+  const dest = physicalWorkspace(workspace);
+  workspaceFileStat(path.join(dest, ADVISOR_INSTRUCTIONS));
+  return { agentId, workspace: dest, agentDir: physicalWorkspace(agentDir) };
+}
+
+function roleSummary({ command, advisorAgentId, monitorWorkspace, viewerWorkspace, dataDir, checkAuth = false }) {
+  let agents;
+  let inventoryError;
+  try { agents = listAgents(command); }
+  catch (error) { inventoryError = error.code ?? 'AGENT_INVENTORY_UNVERIFIED'; }
+  const roles = {};
+  for (const [role, id] of Object.entries({ ...managedRoles, advisor: advisorAgentId })) {
+    const agent = agents?.get(id);
+    const model = typeof agent?.model === 'string' ? agent.model : null;
+    roles[role] = { agentId: typeof id === 'string' ? id : null, registered: id && agents ? !!agent : null, model };
+    if (checkAuth && role !== 'owner' && agent) {
+      // Only expose the structured provider names. Never return the host auth payload.
+      try {
+        const result = runOpenClaw(['models', 'status', '--agent', id, '--json'], { command, allowFailure: true });
+        const status = result.status === 0 ? parseJsonOutput(result, 'agent model status') : null;
+        const missing = status?.auth?.missingProvidersInUse;
+        roles[role].missingProviders = Array.isArray(missing) && missing.every(value => typeof value === 'string') ? missing : null;
+      } catch {
+        roles[role].missingProviders = null;
+      }
+    }
+  }
+  let advisorStatus = 'ADVISOR_NOT_CONFIGURED';
+  if (advisorAgentId !== undefined) {
+    try {
+      if (!agents) throw Object.assign(new Error('Agent inventory unavailable'), { code: inventoryError });
+      const advisor = checkAdvisor(advisorAgentId, agents, { monitorWorkspace, viewerWorkspace, dataDir });
+      const installed = fileSha256(path.join(advisor.workspace, ADVISOR_INSTRUCTIONS))
+        === fileSha256(path.join(ADVISOR_SOURCE, ADVISOR_INSTRUCTIONS));
+      advisorStatus = !installed ? 'ADVISOR_SETUP_REQUIRED'
+        : !roles.advisor.model ? 'ADVISOR_MODEL_UNVERIFIED'
+        : roles.advisor.missingProviders?.length ? 'ADVISOR_AUTH_REQUIRED'
+        : checkAuth && !Array.isArray(roles.advisor.missingProviders) ? 'ADVISOR_AUTH_UNVERIFIED'
+        : 'ADVISOR_CONFIGURED';
+    } catch (error) { advisorStatus = error.code ?? 'ADVISOR_CHECK_FAILED'; }
+  }
+  const hint = roles.advisor.model && roles.advisor.model === roles.viewer.model
+    ? 'Advisor and Viewer report the same model. Credential independence is unverified. Prefer a different model when sharing a key.'
+    : 'Prefer a different Advisor model when sharing the Viewer key; the same model is supported with separate access.';
+  return { roles, inventoryError, advisorStatus, fullTrainingAvailable: false, providerConnectivity: 'NOT_TESTED',
+    advisorSetup: advisorSetupHint, advisorModelHint: hint,
+    monitorSetup: 'Monitor inherits the OpenClaw default unless a model is set for its agent. Change it in the native agent configuration.',
+    nextStage: 'Post-Reveal training workflow pending.',
+  };
+}
+
+export function buildPlan({ command, advisorAgentId, monitorWorkspace = DEFAULT_MONITOR_WORKSPACE, viewerWorkspace = DEFAULT_VIEWER_WORKSPACE, dataDir = DEFAULT_DATA_DIR } = {}) {
   const plugin = pluginEntryFromList(listPlugins(command).report);
   const read = (p) => readConfigPath(p, { command });
   const monitor = read('agents.entries.echo-monitor');
   const viewer = read('agents.entries.echo-viewer');
   const pluginConfig = read('plugins.entries.echo-claw');
+  const advisorId = advisorAgentId ?? pluginConfig.value?.config?.advisorAgentId;
+  const advisor = advisorId === undefined ? null
+    : checkAdvisor(advisorId, listAgents(command), { monitorWorkspace, viewerWorkspace, dataDir });
   const pluginsEnabled = read('plugins.enabled');
   const pluginsDeny = read('plugins.deny');
   const ownerTools = read('agents.entries.main.tools');
@@ -209,6 +302,7 @@ export function buildPlan({ command, monitorWorkspace = DEFAULT_MONITOR_WORKSPAC
     viewerExists: viewer.exists,
     pluginConfigExists: pluginConfig.exists,
     conflicts,
+    advisor,
     desired: { dataDir, monitorWorkspace, viewerWorkspace, ownerAgentId: 'main', monitorAgentId: 'echo-monitor', viewerAgentId: 'echo-viewer' },
   };
 }
@@ -250,9 +344,9 @@ function backupFolderFor(txDir, role, destDir) {
   return path.join(txDir, 'workspace-backup', role, id);
 }
 
-function planWorkspace(srcDir, destDir, txDir, role, force = false) {
+function planWorkspace(srcDir, destDir, txDir, role, force = false, names = ['AGENTS.md', 'SOUL.md']) {
   const changes = [];
-  for (const name of ['AGENTS.md', 'SOUL.md']) {
+  for (const name of names) {
     const source = path.join(srcDir, name), dest = path.join(destDir, name);
     const content = fs.readFileSync(source);
     const installedSha256 = sha256Buffer(content);
@@ -395,7 +489,7 @@ function rollbackCore({ tx, command, forceUserChanges = false, transactionDir, a
   return result;
 }
 
-export function install({ command, source = 'local-link', gitRef = null, deferReload = false, forceConflicts = false, acceptCapabilities = false, transactionRoot = null, dataDir = DEFAULT_DATA_DIR, monitorWorkspace = DEFAULT_MONITOR_WORKSPACE, viewerWorkspace = DEFAULT_VIEWER_WORKSPACE, nodeVersion = process.versions.node } = {}) {
+export function install({ command, advisorAgentId, source = 'local-link', gitRef = null, deferReload = false, forceConflicts = false, acceptCapabilities = false, transactionRoot = null, dataDir = DEFAULT_DATA_DIR, monitorWorkspace = DEFAULT_MONITOR_WORKSPACE, viewerWorkspace = DEFAULT_VIEWER_WORKSPACE, nodeVersion = process.versions.node } = {}) {
   if (!['local-link', 'git', 'setup'].includes(source)) { const e = new Error(`unsupported install source: ${source}`); e.code = 'UNSUPPORTED_INSTALL_SOURCE'; throw e; }
   if (source === 'git' && !gitRef) { const e = new Error('git installation requires an explicit --git-ref (prefer a commit SHA)'); e.code = 'GIT_REF_REQUIRED'; throw e; }
   if (!acceptCapabilities) { const e = new Error('ECHO-CLAW declares plugin capabilities. Review openclaw.plugin.json and rerun with --accept-capabilities.'); e.code = 'CAPABILITY_CONSENT_REQUIRED'; e.details = { contracts: JSON.parse(fs.readFileSync(path.join(ROOT, 'openclaw.plugin.json'), 'utf8')).contracts ?? {} }; throw e; }
@@ -412,7 +506,7 @@ export function install({ command, source = 'local-link', gitRef = null, deferRe
   }
   const pf = preflight({ command, requireGateway: false, source, nodeVersion });
   if (!pf.ok) { const e = new Error('ECHO-4 preflight failed'); e.code = 'PREFLIGHT_FAILED'; e.details = pf; throw e; }
-  const plan = buildPlan({ command, dataDir, monitorWorkspace, viewerWorkspace });
+  const plan = buildPlan({ command, advisorAgentId, dataDir, monitorWorkspace, viewerWorkspace });
   if (plan.workspaceFileBlocks.length) throw Object.assign(new Error('Unsafe workspace files'), { code: 'UNSAFE_WORKSPACE_FILE', details: plan.workspaceFileBlocks });
   if (plan.policyBlocks.length) { const e = new Error('Existing OpenClaw policy blocks ECHO-CLAW; installer will not change this policy automatically'); e.code = 'PLUGIN_POLICY_BLOCKED'; e.details = plan; throw e; }
   if (plan.conflicts.length && !forceConflicts) { const e = new Error('ECHO-4 install conflicts detected'); e.code = 'INSTALL_CONFLICT'; e.details = plan; throw e; }
@@ -447,6 +541,11 @@ export function install({ command, source = 'local-link', gitRef = null, deferRe
     assertWorkspaceFiles(monitorDest, viewerDest);
     const monitorPlan = planWorkspace(path.join(ROOT, 'agents', 'monitor'), monitorDest, txDir, 'monitor', forceConflicts);
     const viewerPlan = planWorkspace(path.join(ROOT, 'agents', 'viewer'), viewerDest, txDir, 'viewer', forceConflicts);
+    if (plan.advisor) {
+      const current = checkAdvisor(plan.advisor.agentId, listAgents(command), { monitorWorkspace, viewerWorkspace, dataDir });
+      if (!sameValue(current, plan.advisor)) throw Object.assign(new Error('Advisor directories changed during setup.'), { code: 'ADVISOR_CHANGED' });
+      tx.workspaceChanges.push(...planWorkspace(ADVISOR_SOURCE, current.workspace, txDir, 'advisor', false, [ADVISOR_INSTRUCTIONS]));
+    }
     tx.workspaceChanges.push(...monitorPlan, ...viewerPlan); tx.phase = 'WORKSPACE_PLANNED'; writeJson(txFile, tx);
     const patch = {};
     let changed = false;
@@ -470,7 +569,8 @@ export function install({ command, source = 'local-link', gitRef = null, deferRe
     setIfChanged('plugins.entries.echo-claw.hooks.allowConversationAccess', true);
     setIfChanged('plugins.entries.echo-claw.hooks.allowPromptModification', true);
 
-    applyWorkspacePlan([...monitorPlan, ...viewerPlan]); tx.phase = 'WORKSPACE_APPLIED'; writeJson(txFile, tx);
+    applyWorkspacePlan(tx.workspaceChanges); tx.phase = 'WORKSPACE_APPLIED'; writeJson(txFile, tx);
+    if (plan.advisor) setIfChanged('plugins.entries.echo-claw.config.advisorAgentId', plan.advisor.agentId);
     setIfChanged('agents.entries.echo-monitor.workspace', monitorWorkspace);
     setIfChanged('agents.entries.echo-monitor.skills', []);
     setIfChanged('agents.entries.echo-monitor.tools.allow', ['echo_monitor_session']);
@@ -490,11 +590,12 @@ export function install({ command, source = 'local-link', gitRef = null, deferRe
     runOpenClaw(['config', 'validate', '--json'], { command });
     const gateway = runOpenClaw(['gateway', 'status', '--deep', '--require-rpc'], { command, allowFailure: true });
     tx.gatewayReachable = gateway.status === 0;
+    const training = roleSummary({ command, advisorAgentId: plan.advisor?.agentId, monitorWorkspace, viewerWorkspace, dataDir });
     if (deferReload) {
       tx.status = 'COMPLETE'; tx.phase = 'RELOAD_PENDING';
       tx.completedAt = new Date().toISOString();
       writeJson(txFile, tx);
-      return { ok: true, status: 'RELOAD_PENDING', transactionDir: txDir, gatewayReachable: tx.gatewayReachable, plan };
+      return { ok: true, status: 'RELOAD_PENDING', transactionDir: txDir, gatewayReachable: tx.gatewayReachable, plan, training };
     }
     if (tx.gatewayReachable) {
       const reload = runOpenClaw(['plugins', 'reload', ECHO4_PLUGIN_ID, '--wait', '--json'], { command, allowFailure: true, timeoutMs: 660_000 });
@@ -508,7 +609,7 @@ export function install({ command, source = 'local-link', gitRef = null, deferRe
     tx.pluginAfter = installedPlugin(command);
     tx.completedAt = new Date().toISOString(); tx.status = 'COMPLETE'; tx.phase = 'COMPLETE';
     writeJson(txFile, tx);
-    return { ok: true, localSdk, warnings: pf.warnings ?? [], readiness: tx.gatewayReachable ? 'GATEWAY_LOADED_SELF_TEST_REQUIRED' : 'INSTALLED_GATEWAY_NOT_VERIFIED', transactionDir: txDir, gatewayReachable: tx.gatewayReachable, runtimeInspection: inspect, plan };
+    return { ok: true, localSdk, warnings: pf.warnings ?? [], readiness: tx.gatewayReachable ? 'GATEWAY_LOADED_SELF_TEST_REQUIRED' : 'INSTALLED_GATEWAY_NOT_VERIFIED', transactionDir: txDir, gatewayReachable: tx.gatewayReachable, runtimeInspection: inspect, plan, training };
   } catch (error) {
     const rollback = rollbackCore({ tx, command, forceUserChanges: false, transactionDir: txDir, automatic: true });
     tx.status = rollback.status; tx.failure = { code: error.code ?? 'ERROR', message: String(error.message ?? error) }; tx.rollbackStatus = rollback.status;
@@ -595,6 +696,7 @@ export function doctor(options = {}) {
   const report = diagnose(options);
   const passed = (id) => report.checks.find((check) => check.id === id)?.ok;
   let status = 'BLOCKED';
+  let training;
   if (!report.node.supported || !report.openclaw.supported || !passed('config-validate') || report.plugin?.registered == null) {
     return { ...report, status, diagnosticStatus: report.status };
   }
@@ -618,6 +720,16 @@ export function doctor(options = {}) {
       }
       report.checks.push(check);
     }
+    try {
+      training = roleSummary({ command: options.command, checkAuth: true,
+        advisorAgentId: readConfigPath('plugins.entries.echo-claw.config.advisorAgentId', options).value,
+        dataDir: readConfigPath('plugins.entries.echo-claw.config.dataDir', options).value ?? DEFAULT_DATA_DIR,
+        monitorWorkspace: workspaces.monitor ?? DEFAULT_MONITOR_WORKSPACE,
+        viewerWorkspace: workspaces.viewer ?? DEFAULT_VIEWER_WORKSPACE,
+      });
+    } catch (error) {
+      training = { advisorStatus: error.code ?? 'ADVISOR_CHECK_FAILED', fullTrainingAvailable: false };
+    }
     const overlap = workspaces.monitor && workspaces.viewer && pathsOverlap(workspaces.monitor, workspaces.viewer);
     const setupMissing = report.checks.some((check) => /^(?:policy|workspace):/u.test(check.id) && !check.ok);
     if (overlap || report.checks.some((check) => check.errorCode === 'UNSAFE_WORKSPACE_FILE')) status = 'BLOCKED';
@@ -626,11 +738,11 @@ export function doctor(options = {}) {
     else if (report.ok) status = 'READY';
     else if (passed('runtime-inspect') && report.gatewayRuntime === null && report.cliRuntimeVerified) status = 'RELOAD_PENDING';
   }
-  return { ...report, ok: status === 'READY', diagnosticStatus: report.status, status };
+  return { ...report, ok: status === 'READY', diagnosticStatus: report.status, status, training };
 }
 
 function usage() {
-  return `ECHO-4 installer\n\nCommands:\n  preflight [--source local-link|managed] [--require-gateway] [--json]\n  plan [--json]\n  diagnose [--json]\n  doctor | status [--json]\n  setup --accept-capabilities [--defer-reload] [--json]\n  install [--source local-link|git] [--git-ref <ref>] --accept-capabilities [--force-conflicts] [--json]\n  rollback --transaction <dir> [--force-user-changes] [--json]\n\nEnvironment:\n  ECHO_OPENCLAW_BIN  override OpenClaw executable (used by tests too)\n`;
+  return `ECHO-4 installer\n\nCommands:\n  preflight [--source local-link|managed] [--require-gateway] [--json]\n  plan [--json]\n  diagnose [--json]\n  doctor | status [--json]\n  setup --accept-capabilities [--advisor-agent <id>] [--defer-reload] [--json]\n  install [--source local-link|git] [--git-ref <ref>] --accept-capabilities [--force-conflicts] [--json]\n  rollback --transaction <dir> [--force-user-changes] [--json]\n\nEnvironment:\n  ECHO_OPENCLAW_BIN  override OpenClaw executable (used by tests too)\n`;
 }
 
 async function main() {
@@ -641,8 +753,11 @@ async function main() {
   else if (action === 'plan') result = buildPlan({ command });
   else if (action === 'diagnose') result = diagnose({ command });
   else if (action === 'doctor' || action === 'status') result = doctor({ command });
-  else if (action === 'setup') result = setup({ command, deferReload: has(args, '--defer-reload'), acceptCapabilities: has(args, '--accept-capabilities'), forceConflicts: has(args, '--force-conflicts') });
-  else if (action === 'install') result = install({ command, source: argValue(args, '--source', 'local-link'), gitRef: argValue(args, '--git-ref', null), deferReload: has(args, '--defer-reload'), forceConflicts: has(args, '--force-conflicts'), acceptCapabilities: has(args, '--accept-capabilities') });
+  else if (action === 'setup') {
+    const advisorAgentId = argValue(args, '--advisor-agent');
+    if (has(args, '--advisor-agent') && (!advisorAgentId || advisorAgentId.startsWith('--'))) throw new Error('--advisor-agent requires an agent ID');
+    result = setup({ command, advisorAgentId, deferReload: has(args, '--defer-reload'), acceptCapabilities: has(args, '--accept-capabilities'), forceConflicts: has(args, '--force-conflicts') });
+  } else if (action === 'install') result = install({ command, source: argValue(args, '--source', 'local-link'), gitRef: argValue(args, '--git-ref', null), deferReload: has(args, '--defer-reload'), forceConflicts: has(args, '--force-conflicts'), acceptCapabilities: has(args, '--accept-capabilities') });
   else if (action === 'rollback') result = rollbackTransaction({ command, transactionDir: argValue(args, '--transaction'), forceUserChanges: has(args, '--force-user-changes') });
   else throw new Error(`unknown action ${action}`);
   if (has(args, '--json')) jsonPrint(result); else process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

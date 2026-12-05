@@ -41,3 +41,34 @@ If `openclaw echo-claw` is unavailable, extract the reviewed package to a separa
 Set `ECHO_OPENCLAW_BIN` to an explicit OpenClaw package directory, JavaScript entry, or native executable when the host uses a wrapper the resolver cannot identify. Use `--source local-link` only for a development checkout. Setup records a transaction directory. To roll back its configuration and workspace changes, run `node installer/echo4-install.mjs rollback --transaction PATH --json`. A setup transaction leaves its separately installed plugin registered.
 
 For Polish instructions see [Instalacja ECHO-4](docs/openclaw/ECHO_4_INSTALLATION_PL.md).
+
+## Configure an Advisor (ECHO-5)
+
+Ordinary RV sessions remain available without an Advisor. To configure one,
+choose an existing dedicated OpenClaw agent or create it with
+`openclaw agents add echo-advisor`. Select its model and authentication in
+OpenClaw. Then bind the agent in ECHO:
+
+```sh
+openclaw echo-claw setup --advisor-agent echo-advisor --accept-capabilities
+openclaw echo-claw doctor --json
+```
+
+The Advisor must have a distinct agent ID, workspace and agent state directory.
+Setup adds `ECHO-ADVISOR.md` and leaves existing personal instructions and
+memory alone. Rerunning setup without the option retains the saved binding.
+To switch, repeat setup with the new agent ID. The former agent remains in
+OpenClaw.
+
+The Monitor inherits OpenClaw's default model unless its native agent settings
+specify another model. The Viewer also inherits the default unless configured
+individually. Setup preserves explicit models. If Viewer and Advisor share a
+credential, prefer different models. You can use the same model with separate
+provider access. ECHO does not read or compare credentials.
+
+Setup and doctor report the role models and Advisor configuration in
+`training`. Doctor checks whether OpenClaw reports missing provider
+configuration. Provider connectivity needs a separate live test. The owner
+agent can relay setup guidance in chat when asked about full training.
+E5-1 configures roles. Full training with automatic post-Reveal consultation
+requires the later ECHO-5 workflow.

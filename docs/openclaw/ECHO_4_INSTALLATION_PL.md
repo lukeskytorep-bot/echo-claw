@@ -44,3 +44,30 @@ Uruchom test Gateway z osobnego terminala. Test transportu wywoła skonfigurowan
 node installer/echo4-host-self-test.mjs
 node installer/echo4-live-gateway-smoke.mjs --confirm-provider-call --full-session
 ```
+
+## Doradca i model Monitora (ECHO-5)
+
+Zwykłe sesje RV działają również bez Doradcy. Aby skonfigurować tę rolę, wybierz
+osobnego agenta w OpenClaw albo utwórz go poleceniem
+`openclaw agents add echo-advisor`. Model, providera i uwierzytelnienie ustaw
+w OpenClaw. Następnie przypisz Doradcę do ECHO:
+
+```sh
+openclaw echo-claw setup --advisor-agent echo-advisor --accept-capabilities
+openclaw echo-claw doctor --json
+```
+
+Doradca musi mieć odrębne ID, workspace i katalog stanu agenta. Instalator
+dodaje `ECHO-ADVISOR.md` i zachowuje osobiste instrukcje i notatki. Powtórzenie
+`setup` zachowuje zapisane powiązanie. Aby zmienić Doradcę, uruchom polecenie
+ponownie z ID nowego agenta.
+
+Monitor dziedziczy model domyślny OpenClaw. Możesz przypisać mu inny model w
+natywnej konfiguracji agenta. Własne ustawienia Viewera i Monitora są zachowane.
+Przy wspólnym kluczu sugerowany jest model Doradcy inny niż model Viewera.
+Przy oddzielnym dostępie można skorzystać z tego samego modelu.
+
+`setup` i `doctor` zwracają w sekcji `training` wykryte modele ról i stan
+konfiguracji Doradcy. Agent właściciela może przekazać instrukcję przy prośbie
+o konfigurację lub pełny trening. E5-1 przygotowuje role. Automatyczna
+konsultacja z Doradcą po Reveal wymaga dalszego etapu ECHO-5.

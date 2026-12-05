@@ -1,18 +1,22 @@
+import { readFileSync } from 'node:fs';
 import { registerEchoCli } from '../../installer/plugin-cli.mjs';
 import { EchoOpenClawAdapter } from './adapter.mjs';
 import { EchoError } from '../errors.mjs';
+
+const advisorInstructions = readFileSync(new URL('../../agents/advisor/ECHO-ADVISOR.md', import.meta.url), 'utf8').trim();
+const advisorOption = { type: 'string', pattern: '^[a-z0-9][a-z0-9_-]{0,63}$' };
 
 const TOOL_PARAMETERS = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    action: { type: 'string', enum: ['create','status','start','run_next','collect','continue','pause','resume','freeze_t9','freeze_adjunct','cancel','reveal','post_reveal','close'] },
+    action: { type: 'string', enum: ['create','status','training_setup','start','run_next','collect','continue','pause','resume','freeze_t9','freeze_adjunct','cancel','reveal','post_reveal','close'] },
     session_id: { type: 'string' },
     protocol_id: { type: 'string', enum: ['rcp','rv-lite-core','rv-lite-extended','telepathy'] },
     protocol_version: { type: 'string' },
     conductor_mode: { type: 'string', enum: ['human_user','ai_monitor'] },
     tasking_mode: { type: 'string', enum: ['neutral_code','no_code'] },
-    mode: { type: 'string', enum: ['manual','training','automation'] },
+    mode: { type: 'string', enum: ['manual','training','automation','full_training'] },
     language: { type: 'string', enum: ['pl','en'] },
     human_blindness: { type: 'string', enum: ['BLIND','USER_KNOWN','PARTIALLY_KNOWN'] },
     viewer_blindness: { type: 'string', enum: ['BLIND','KNOWN_TARGET_TRAINING'] },
@@ -25,10 +29,21 @@ const TOOL_PARAMETERS = {
   required: ['action'],
 };
 
+const monitorParameters = {
+  ...TOOL_PARAMETERS,
+  properties: {
+    ...TOOL_PARAMETERS.properties,
+    action: { ...TOOL_PARAMETERS.properties.action, enum: TOOL_PARAMETERS.properties.action.enum.filter(action => action !== 'training_setup') },
+    mode: { ...TOOL_PARAMETERS.properties.mode, enum: TOOL_PARAMETERS.properties.mode.enum.filter(mode => mode !== 'full_training') },
+  },
+};
+
 const sessionGuidance = (toolName) => [
   `For Remote Viewing (RV), RCP, RV Lite, or Telepathy, use ${toolName}.`,
-  'Follow the state returned by the tool. If the tool is unavailable, stop and report the blocker; never simulate an RV step from memory.',
-  'For operator diagnostics, use openclaw echo-claw doctor.',
+  'Follow the state returned by the tool. After a successful Reveal, call post_reveal before close to obtain the review and note prompts. If the tool is unavailable, stop and report the blocker; never simulate an RV step from memory.',
+  'For operator diagnostics, use openclaw echo-claw doctor.' + (toolName === 'echo_owner_session'
+    ? ' For ECHO setup or full training, call training_setup and relay its current guidance to the owner.'
+    : ''),
 ].join('\n');
 
 function resultEnvelope(value) {
@@ -44,7 +59,7 @@ function createConcreteTool({ name, description, adapter, coreContextFactory, to
     name,
     label: name === 'echo_owner_session' ? 'ECHO-CLAW Owner Session' : 'ECHO-CLAW Monitor Session',
     description,
-    parameters: TOOL_PARAMETERS,
+    parameters: name === 'echo_owner_session' ? TOOL_PARAMETERS : monitorParameters,
     executionMode: 'sequential',
     async execute(_toolCallId, params) {
       try {
@@ -79,6 +94,7 @@ export function createEchoPluginDefinition() {
         ownerAgentId: { type: 'string', default: 'main' },
         monitorAgentId: { type: 'string', default: 'echo-monitor' },
         viewerAgentId: { type: 'string', default: 'echo-viewer' },
+        advisorAgentId: advisorOption,
       },
     },
     register(api) {
@@ -88,7 +104,7 @@ export function createEchoPluginDefinition() {
       api.registerTool({
         contextVersion: 2,
         create(toolContext) {
-          if (toolContext.senderIsOwner !== true || !toolContext.requesterSenderId || toolContext.agentId !== (api.pluginConfig?.ownerAgentId ?? 'main')) return null;
+          if (toolContext.agentId === api.pluginConfig?.advisorAgentId || toolContext.senderIsOwner !== true || !toolContext.requesterSenderId || toolContext.agentId !== (api.pluginConfig?.ownerAgentId ?? 'main')) return null;
           const a = getAdapter(api);
           return createConcreteTool({ name: 'echo_owner_session', description: 'Create and conduct blind Remote Viewing (RV), RCP, RV Lite, and Telepathy sessions as the OpenClaw-verified owner.', adapter: a, coreContextFactory: (tc) => a.ownerContext(tc), toolContext });
         },
@@ -97,7 +113,7 @@ export function createEchoPluginDefinition() {
       api.registerTool({
         contextVersion: 2,
         create(toolContext) {
-          if (toolContext.agentId !== (api.pluginConfig?.monitorAgentId ?? 'echo-monitor') || !toolContext.requesterSenderId) return null;
+          if (toolContext.agentId === api.pluginConfig?.advisorAgentId || toolContext.agentId !== (api.pluginConfig?.monitorAgentId ?? 'echo-monitor') || !toolContext.requesterSenderId) return null;
           const a = getAdapter(api);
           return createConcreteTool({ name: 'echo_monitor_session', description: 'Conduct ECHO-CLAW sessions as the configured blind AI Monitor for the host-trusted requester. Core owner binding and conductor mode remain authoritative.', adapter: a, coreContextFactory: (tc) => a.monitorContext(tc), toolContext });
         },
@@ -109,8 +125,15 @@ export function createEchoPluginDefinition() {
         if (ctx.agentId === (api.pluginConfig?.viewerAgentId ?? 'echo-viewer')) return;
         const isOwnerAgent = ctx.agentId === (api.pluginConfig?.ownerAgentId ?? 'main');
         const isMonitorAgent = ctx.agentId === (api.pluginConfig?.monitorAgentId ?? 'echo-monitor');
+        if (ctx.agentId && ctx.agentId === api.pluginConfig?.advisorAgentId) {
+          if (!isOwnerAgent && !isMonitorAgent) return { appendSystemContext: advisorInstructions };
+          return;
+        }
         if (isOwnerAgent || isMonitorAgent) {
-          return { appendSystemContext: 'For ECHO-CLAW RV, RCP, RV Lite, or Telepathy: if the required ECHO session tool is unavailable, stop and report the blocker. Never simulate the session from memory.' };
+          const setupGuidance = isOwnerAgent
+            ? ' For ECHO setup or full training consult training_setup, or direct the owner to openclaw echo-claw doctor if tool access is unavailable.'
+            : '';
+          return { appendSystemContext: 'For ECHO-CLAW RV, RCP, RV Lite, or Telepathy: if the required ECHO session tool is unavailable, stop and report the blocker. Never simulate the session from memory.' + setupGuidance };
         }
       });
       api.on('before_model_request', async (event, ctx) => a.handleBeforeModelRequest(event, ctx), { priority: 1000, timeoutMs: 10000 });

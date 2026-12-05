@@ -46,6 +46,10 @@ Final ECHO-4 gate still requires a real OpenClaw 2026.11.7 Gateway on a supporte
 
 ## ECHO-5 - autonomous training and learning
 
+E5-1 adds an optional dedicated Advisor binding, role and model diagnostics,
+and a separate guard for full-training requests. The usual RV flow remains
+available.
+
 Planned scope:
 
 - opt-in scheduled training

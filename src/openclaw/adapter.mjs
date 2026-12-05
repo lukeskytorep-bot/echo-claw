@@ -9,6 +9,7 @@ import { resolveProtocol } from '../protocol-runtime.mjs';
 import { EchoError } from '../errors.mjs';
 import { EchoOpenClawStore } from './integration-store.mjs';
 import { renderViewerPrompt, strictT10SupportVerifier } from './prompt-renderer.mjs';
+import { postRevealGuidance } from './post-reveal-guidance.mjs';
 import { strictBlindNeutralityVerifier } from './neutrality-verifier.mjs';
 
 function sha256Json(value) { return crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex'); }
@@ -56,12 +57,12 @@ export class EchoOpenClawAdapter {
   close() { this.store.close(); this.core.close(); }
 
   ownerContext(toolCtx) {
-    if (toolCtx?.senderIsOwner !== true || !toolCtx?.requesterSenderId || toolCtx?.agentId !== this.config.ownerAgentId) throw new EchoError('OWNER_CONTEXT_REQUIRED', 'host-verified owner sender on the configured owner-facing agent is required');
+    if (toolCtx?.agentId === this.config.advisorAgentId || toolCtx?.senderIsOwner !== true || !toolCtx?.requesterSenderId || toolCtx?.agentId !== this.config.ownerAgentId) throw new EchoError('OWNER_CONTEXT_REQUIRED', 'host-verified owner sender on the configured owner-facing agent is required');
     return this.authority.fromHostFacts({ actorKind: 'owner', principalId: toolCtx.requesterSenderId, requesterPrincipalId: toolCtx.requesterSenderId, agentId: toolCtx.agentId, sessionKey: toolCtx.sessionKey, sessionId: toolCtx.sessionId, runId: toolCtx.runId });
   }
 
   monitorContext(toolCtx) {
-    if (toolCtx?.agentId !== this.config.monitorAgentId || !toolCtx?.requesterSenderId) throw new EchoError('MONITOR_CONTEXT_REQUIRED', 'configured Monitor plus host-trusted requester identity required');
+    if (toolCtx?.agentId === this.config.advisorAgentId || toolCtx?.agentId !== this.config.monitorAgentId || !toolCtx?.requesterSenderId) throw new EchoError('MONITOR_CONTEXT_REQUIRED', 'configured Monitor plus host-trusted requester identity required');
     return this.authority.fromHostFacts({ actorKind: 'agent', agentId: toolCtx.agentId, requesterPrincipalId: toolCtx.requesterSenderId, sessionKey: toolCtx.sessionKey, sessionId: toolCtx.sessionId, runId: toolCtx.runId });
   }
 
@@ -79,6 +80,10 @@ export class EchoOpenClawAdapter {
   viewerSessionKey(sessionId) { return `agent:${this.config.viewerAgentId}:subagent:echo-${safeId(sessionId)}`; }
 
   prepareSession(ctx, input = {}) {
+    if (input.mode === 'full_training') {
+      if (!this.config.advisorAgentId) throw new EchoError('ADVISOR_REQUIRED', 'Full training requires a separate OpenClaw Advisor. Use training_setup for configuration instructions.');
+      throw new EchoError('FULL_TRAINING_NOT_AVAILABLE', 'Advisor binding is present. The post-Reveal full training workflow is not available in this release.');
+    }
     const protocol = resolveProtocol(input.protocol_id ?? 'rv-lite-extended', input.protocol_version ?? (input.protocol_id === 'rcp' ? '1.5a' : input.protocol_id === 'telepathy' ? '1.1' : '1.1.0'));
     const session = this.core.createSession(ctx, {
       mode: input.mode ?? 'manual',
@@ -339,6 +344,17 @@ export class EchoOpenClawAdapter {
 
   async perform(ctx, action, params = {}, { assertCurrent = () => {} } = {}) {
     const effect = (fn) => { assertCurrent(); return fn(); };
+    if (action === 'training_setup') {
+      this.authority.requireRole(ctx, ['human_user']);
+      return {
+        full_training_available: false,
+        advisor_agent_id: this.config.advisorAgentId ?? null,
+        advisor_setup: 'Add or choose a separate OpenClaw agent, then run openclaw echo-claw setup --advisor-agent <id> --accept-capabilities.',
+        monitor_agent_id: this.config.monitorAgentId,
+        monitor_setup: 'Monitor inherits the OpenClaw default unless its native agent model is set.',
+        doctor: 'Run openclaw echo-claw doctor for effective models and the Advisor configuration status.',
+      };
+    }
     if (action === 'create') return effect(() => this.prepareSession(ctx, params));
     if (action === 'status') return this.core.getSession(ctx, params.session_id);
     if (params.session_id) {
@@ -366,7 +382,11 @@ export class EchoOpenClawAdapter {
       const auth = this.core.authorizeReveal(ctx, params.session_id, key);
       return this.core.executeReveal(ctx, params.session_id, auth.authorization_id, key);
     });
-    if (action === 'post_reveal') return effect(() => { const feedback=this.core.getTargetFeedback(ctx, params.session_id); const session=this.core.enterPostReveal(ctx, params.session_id); return { feedback, session }; });
+    if (action === 'post_reveal') return effect(() => {
+      const feedback = this.core.getTargetFeedback(ctx, params.session_id);
+      const session = this.core.enterPostReveal(ctx, params.session_id);
+      return { feedback, session, review_guidance: postRevealGuidance(session) };
+    });
     if (action === 'close') return effect(() => this.core.closeSession(ctx, params.session_id));
     throw new EchoError('UNKNOWN_OPENCLAW_ACTION', `unknown ECHO action ${action}`);
   }

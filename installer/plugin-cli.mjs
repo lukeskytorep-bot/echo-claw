@@ -7,11 +7,12 @@ export function registerEchoCli(api) {
   api.registerCli?.(({ program }) => {
     const echo = program.command('echo-claw').description(descriptors[0].description);
     echo.command('setup')
-      .description('Configure the installed plugin and its two RV agents')
+      .description('Configure the installed plugin and its RV agents')
       .option('--accept-capabilities', 'Confirm reviewed ECHO-CLAW configuration and capabilities')
+      .option('--advisor-agent <id>', 'Use an existing, separate OpenClaw agent as Advisor')
       .option('--defer-reload', 'Leave reload to OpenClaw after the active agent turn')
       .option('--json', 'Output JSON')
-      .action((options) => output(setup(options)));
+      .action((options) => output(setup({ ...options, advisorAgentId: options.advisorAgent })));
     for (const name of ['doctor', 'status']) {
       echo.command(name)
         .description('Inspect ECHO-CLAW registration, configuration, and Gateway readiness')

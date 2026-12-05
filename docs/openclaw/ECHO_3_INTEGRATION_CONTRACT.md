@@ -35,3 +35,36 @@ ECHO only claims transport-proof coverage for OpenClaw paths intercepted by the 
 ## ECHO-3 vs ECHO-4
 
 ECHO-3 provides the plugin, agent workspace templates, host configuration example, durable integration binding store, and executable mock-host integration tests. ECHO-4 will provide installer/setup automation and real-host Gateway smoke/end-to-end validation on a machine with the supported OpenClaw CLI/runtime installed.
+
+### ECHO-5 role configuration (E5-1)
+
+The optional plugin setting `advisorAgentId` references an existing agent on
+the OpenClaw roster. Managed setup resolves workspace and state paths and
+rejects collisions with the other roles and the ECHO data directory. It
+installs the role's standalone instructions through the existing rollback
+transaction without changing the native agent entry. Advisor receives neither
+ECHO session tool, including when a conflicting role ID is entered manually.
+
+The owner tool exposes the read-only `training_setup` action. A request to
+create a session with `mode: "full_training"` fails before target reservation
+in E5-1. Existing session modes retain their semantics. E5-1 launches no
+Advisor calls and exposes no ECHO Vault or session-data API to that role.
+Native agent filesystem policy remains an OpenClaw setting. Proving runtime
+separation of post-Reveal and blind contexts is a requirement for the
+consultation stage.
+
+### Post-Reveal review instructions
+
+After a verified Reveal, the `post_reveal` response includes
+`review_guidance` in the session's language. Every session has a Viewer
+review prompt. Sessions conducted by the AI Monitor also return its own prompt.
+The prompts preserve the corresponding AI RV Harness instructions, including
+the distinction between confirmed target matches and unverified context.
+Each role also receives separate advice to update its own notes or choose
+`NO_CHANGE` after finishing the review.
+
+This response does not trigger a provider call or write notes. Only the
+authorized ECHO session caller receives it. Delivery to isolated agent
+contexts, including advice for a participating Advisor, and native memory
+write confirmation are handled by the later ECHO-5 workflow. See
+`src/openclaw/post-reveal-guidance.mjs` for attribution and license.

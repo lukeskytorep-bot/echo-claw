@@ -37,6 +37,11 @@
       "viewerAgentId": {
         "type": "string",
         "default": "echo-viewer"
+      },
+      "advisorAgentId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+        "description": "Optional existing OpenClaw agent assigned to the independent Advisor role."
       }
     }
   },

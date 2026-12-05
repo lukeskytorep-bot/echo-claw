@@ -220,6 +220,33 @@ test('owner-facing prompt fallback still stops simulation when identity hides th
   assert.equal(hook.handler({}, { agentId: 'unrelated' }), undefined);
 });
 
+test('E5-1 keeps ordinary sessions available and reserves full training for the later workflow', async () => {
+  for (const advisorAgentId of [undefined, 'echo-advisor']) {
+    const api = makeMockApi();
+    if (advisorAgentId) api.pluginConfig.advisorAgentId = advisorAgentId;
+    register(api);
+    const owner = toolFor(api, 'echo_owner_session', ownerCtx());
+    const monitor = toolFor(api, 'echo_monitor_session', monitorCtx('A'));
+    const setup = await call(owner, { action: 'training_setup' });
+    assert.equal(setup.advisor_agent_id, advisorAgentId ?? null);
+    assert.equal(setup.full_training_available, false);
+    assert.equal((await call(monitor, { action: 'training_setup' })).error.code, 'FORBIDDEN');
+    const blocked = await call(owner, createParams({ mode: 'full_training' }));
+    assert.equal(blocked.error.code, advisorAgentId ? 'FULL_TRAINING_NOT_AVAILABLE' : 'ADVISOR_REQUIRED');
+    assert.equal(api._runCalls.length, 0);
+    const session = await call(owner, createParams());
+    assert.ok(session.session_id);
+    if (advisorAgentId) {
+      const advisor = { ...ownerCtx(), agentId: advisorAgentId };
+      assert.equal(toolFor(api, 'echo_owner_session', advisor), null);
+      assert.equal(toolFor(api, 'echo_monitor_session', advisor), null);
+      const hook = api._hooks.get('before_prompt_build')[0].handler;
+      assert.match(hook({}, advisor).appendSystemContext, /independent mentor/u);
+      assert.equal(hook({}, { agentId: 'echo-viewer' }), undefined);
+    }
+  }
+});
+
 test('each session tool exposes three lines of OpenClaw prompt guidance for its own role', () => {
   const api = makeMockApi();
   register(api);
@@ -555,7 +582,7 @@ test('E3-FIX-A7b RV Lite Prompt 4 excludes the Reveal boundary section in both P
 
 async function driveFullSession({protocol_id,protocol_version,conductor_mode,tasking_mode}) {
   const api=makeMockApi(); register(api); const owner=toolFor(api,'echo_owner_session',ownerCtx('A')); const monitor=toolFor(api,'echo_monitor_session',monitorCtx('A'));
-  const created=await call(owner,createParams({protocol_id,protocol_version,conductor_mode,tasking_mode})); const conductor=conductor_mode==='ai_monitor'?monitor:owner;
+  const created=await call(owner,createParams({protocol_id,protocol_version,conductor_mode,tasking_mode,language:tasking_mode==='no_code'?'en':'pl'})); const conductor=conductor_mode==='ai_monitor'?monitor:owner;
   let st=await call(conductor,{action:'start',session_id:created.session_id});
   let guard=0;
   while(st.state!=='BLIND_COMPLETE'){
@@ -569,8 +596,31 @@ async function driveFullSession({protocol_id,protocol_version,conductor_mode,tas
       const r=await call(conductor,{action:'run_next',session_id:created.session_id}); assert.equal(r.status,'ACCEPTED',JSON.stringify(r)); st=r.session;
     }
   }
+  const request = { action: 'post_reveal', session_id: created.session_id };
+  const sealed = await call(conductor, request);
+  assert.equal(sealed.error.code, 'TARGET_SEALED');
+  assert.equal(sealed.review_guidance, undefined);
   const reveal=await call(conductor,{action:'reveal',session_id:created.session_id}); assert.ok(reveal.reveal_operation_id);
-  const post=await call(conductor,{action:'post_reveal',session_id:created.session_id}); assert.equal(post.session.state,'POST_REVEAL');
+  const alien = toolFor(api, 'echo_owner_session', ownerCtx('B'));
+  const denied = await call(alien, request);
+  assert.equal(denied.error.code, 'FORBIDDEN_SESSION_OWNER');
+  assert.equal(denied.review_guidance, undefined);
+  const runsBeforeReview = api._runCalls.length;
+  const post=await call(conductor,request); assert.equal(post.session.state,'POST_REVEAL');
+  const review = post.review_guidance;
+  const english = tasking_mode === 'no_code';
+  assert.match(review.viewer.review_prompt, english ? /sealed blind-session record/u : /zapieczętowany zapis części ślepej/u);
+  assert.match(review.viewer.review_prompt, english ? /plausible but unverified/u : /niezweryfikowaną zgodność/u);
+  assert.match(review.viewer.review_prompt, english ? /own perceptual experience/u : /własne doświadczenie percepcyjne/u);
+  assert.match(review.viewer.notes_prompt, /NO_CHANGE/u);
+  if (conductor_mode === 'ai_monitor') {
+    assert.match(review.monitor.review_prompt, english ? /your own Monitor work/u : /własnej pracy Monitora/u);
+    assert.equal(review.monitor.notes_prompt, review.viewer.notes_prompt);
+  } else {
+    assert.equal(review.monitor, undefined);
+  }
+  assert.equal(review.advisor, undefined);
+  assert.equal(api._runCalls.length, runsBeforeReview);
   const closed=await call(conductor,{action:'close',session_id:created.session_id}); assert.equal(closed.state,'CLOSED');
 }
 
