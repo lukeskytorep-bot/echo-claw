@@ -1,0 +1,17 @@
+{
+  "fixture_id": "session-04-without-reveal",
+  "fixture_note": "PROVISIONAL FICTIONAL SESSION EXPORT WITHOUT REVEAL — MUST BE REJECTED.",
+  "session_id": "sess-fixture-2026-004",
+  "source_system": "ai-rv-harness-export-fixture",
+  "status": "BLIND_IN_PROGRESS",
+  "revealed": false,
+  "protocol_id": "rv-lite-core",
+  "protocol_version": "1.1.0",
+  "viewer_agent_id": "echo-viewer",
+  "monitor_mode": "ai_monitor",
+  "monitor_agent_id": "echo-monitor",
+  "blind_evidence": {
+    "observations": ["Dry sandy slope", "High wind", "Bright sky"]
+  },
+  "reveal": null
+}

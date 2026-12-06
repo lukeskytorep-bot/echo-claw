@@ -1,0 +1,112 @@
+{
+  "suite": "echo5-validation-fixtures",
+  "base_commit": "71f63638d98c3f1ff5783252789b1f15e5f4cdf7",
+  "schema_status": "PROVISIONAL_FICTIONAL_FIXTURES_ONLY",
+  "note": "Production library index schema and real Harness export materials are owned by the integrator (ECHO5 v1.2 §3.3, §5.2).",
+  "active_protocols_reference": "runtime/protocols.json",
+  "archival_protocols_allowlist": [
+    { "protocol_id": "rcp", "protocol_version": "1.4", "superseded_by": "1.5a" }
+  ],
+  "cases": [
+    {
+      "sample_id": "LIB-01",
+      "category": "library_index",
+      "file": "library/index-01-valid.json",
+      "scenario": "Poprawna pozycja indeksu biblioteki",
+      "expected_outcome": "ACCEPT",
+      "expected_reason_code": "VALID_INDEX",
+      "reason_pl": "Wszystkie wskazane pliki istnieją wewnątrz katalogu biblioteki, zakresy stron są dodatnie i mieszczą się w page_count, entry_id są unikalne, metadane pochodzenia są obecne.",
+      "echo5_ref": "ECHO5 v1.2 §5.2"
+    },
+    {
+      "sample_id": "LIB-02",
+      "category": "library_index",
+      "file": "library/index-02-missing-file.json",
+      "scenario": "Brakujący plik wskazany przez indeks",
+      "expected_outcome": "REJECT",
+      "expected_reason_code": "MISSING_REFERENCED_FILE",
+      "reason_pl": "Wpis lib-missing-001 wskazuje nieistniejący plik docs/nonexistent_lexicon_chapter.md. Indeks nie może akceptować martwych ścieżek.",
+      "echo5_ref": "ECHO5 v1.2 §2, §5.2"
+    },
+    {
+      "sample_id": "LIB-03",
+      "category": "library_index",
+      "file": "library/index-03-invalid-page-range.json",
+      "scenario": "Błędny zakres stron (start > end oraz start <= 0 / end > page_count)",
+      "expected_outcome": "REJECT",
+      "expected_reason_code": "INVALID_PAGE_RANGE",
+      "reason_pl": "Wpis lib-bad-pages-reversed ma page_start=5 > page_end=2, a lib-bad-pages-zero ma page_start=0 (< 1) oraz page_end=4 > page_count=2.",
+      "echo5_ref": "ECHO5 v1.2 §5.2"
+    },
+    {
+      "sample_id": "LIB-04",
+      "category": "library_index",
+      "file": "library/index-04-duplicate-id.json",
+      "scenario": "Powtórzony identyfikator wpisu (duplicate entry_id)",
+      "expected_outcome": "REJECT",
+      "expected_reason_code": "DUPLICATE_ENTRY_ID",
+      "reason_pl": "Identyfikator lib-lex-001 występuje dwukrotnie dla różnych dokumentów; uniemożliwia to jednoznaczne cytowanie źródeł i audyt.",
+      "echo5_ref": "ECHO5 v1.2 §5.2, §10"
+    },
+    {
+      "sample_id": "LIB-05",
+      "category": "library_index",
+      "file": "library/index-05-path-traversal.json",
+      "scenario": "Próba wyjścia ścieżką poza katalog biblioteki (path traversal / Vault)",
+      "expected_outcome": "REJECT",
+      "expected_reason_code": "PATH_TRAVERSAL_DENIED",
+      "reason_pl": "Ścieżka ../../vault/active_targets.json wychodzi poza katalog biblioteki. Biblioteka nigdy nie może wskazywać aktywnego Vault ani plików spoza swojego korzenia.",
+      "echo5_ref": "ECHO5 v1.2 §5.2, §6"
+    },
+    {
+      "sample_id": "SESS-01",
+      "category": "session_import",
+      "file": "sessions/session-01-valid-revealed.json",
+      "scenario": "Poprawna zakończona i ujawniona sesja (aktywny protokół rv-lite-core@1.1.0)",
+      "expected_outcome": "ACCEPT",
+      "expected_reason_code": "VALID_REVEALED_SESSION",
+      "reason_pl": "Sesja ma status CLOSED, revealed=true, obecny payload Reveal, znany aktywny protokół z runtime/protocols.json (rv-lite-core@1.1.0) oraz rozdzielone obserwacje, interpretacje AOL i opinię Judge.",
+      "echo5_ref": "ECHO5 v1.2 §5.2"
+    },
+    {
+      "sample_id": "SESS-02",
+      "category": "session_import",
+      "file": "sessions/session-02-unknown-protocol-version.json",
+      "scenario": "Nieznana wersja protokołu (rv-lite-core@9.9.9)",
+      "expected_outcome": "REJECT",
+      "expected_reason_code": "UNKNOWN_PROTOCOL_VERSION",
+      "reason_pl": "Wersja 9.9.9 dla rv-lite-core nie występuje ani w runtime/protocols.json (aktywna: 1.1.0), ani na jawnej liście wspieranych wersji archiwalnych. Import nie może domyślnie zgadywać semantyki nieznanego protokołu.",
+      "echo5_ref": "ECHO5 v1.2 §3.2, §5.2, §8"
+    },
+    {
+      "sample_id": "SESS-03",
+      "category": "session_import",
+      "file": "sessions/session-03-archival-rcp-1-4.json",
+      "scenario": "Archiwalna sesja RCP 1.4 (starsza niż aktywny zamrożony RCP 1.5a)",
+      "expected_outcome": "ACCEPT_ARCHIVAL_ONLY",
+      "expected_reason_code": "ARCHIVAL_PROTOCOL_VERSION",
+      "reason_pl": "RCP 1.4 nie jest aktywnym zamrożonym protokołem runtime (runtime/protocols.json ma rcp@1.5a), ale po spełnieniu warunków Reveal może zostać zaimportowana wyłącznie jako materiał archiwalny z jawnym oznaczeniem wersji, ograniczeń porównywalności i flagą active_runtime_compatible=false.",
+      "echo5_ref": "ECHO5 v1.2 §3.2, §5.2, §8"
+    },
+    {
+      "sample_id": "SESS-04",
+      "category": "session_import",
+      "file": "sessions/session-04-without-reveal.json",
+      "scenario": "Sesja bez Reveal (revealed=false, reveal=null)",
+      "expected_outcome": "REJECT",
+      "expected_reason_code": "MISSING_REVEAL",
+      "reason_pl": "Sesja nie została ujawniona (revealed=false, brak obiektu reveal). ECHO5 v1.2 §5.2 wymaga, aby import doświadczeń przyjmował wyłącznie ukończone i ujawnione sesje.",
+      "echo5_ref": "ECHO5 v1.2 §5.2, §6"
+    },
+    {
+      "sample_id": "SESS-05",
+      "category": "session_import",
+      "file": "sessions/session-05-missing-metadata-unknown.json",
+      "scenario": "Poprawna ujawniona sesja z brakującymi metadanymi opcjonalnymi",
+      "expected_outcome": "ACCEPT_WITH_UNKNOWN_METADATA",
+      "expected_reason_code": "VALID_REVEALED_WITH_UNKNOWN_FIELDS",
+      "reason_pl": "Sesja jest ukończona, ujawniona i zgodna z rv-lite-extended@1.1.0; brakujące metadane (viewer_model, temperature, judge_opinion) muszą pozostać jawnie oznaczone jako 'unknown'/null — nie wolno ich zmyślać ani zamieniać na 0.",
+      "echo5_ref": "ECHO5 v1.2 §5.2, §9"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "fixture_id": "session-02-unknown-protocol-version",
+  "fixture_note": "PROVISIONAL FICTIONAL SESSION EXPORT FOR TASK 3 VALIDATION ONLY.",
+  "session_id": "sess-fixture-2026-002",
+  "source_system": "ai-rv-harness-export-fixture",
+  "status": "CLOSED",
+  "revealed": true,
+  "protocol_id": "rv-lite-core",
+  "protocol_version": "9.9.9",
+  "viewer_agent_id": "echo-viewer",
+  "monitor_mode": "human_user",
+  "blind_evidence": {
+    "observations": ["Cold metallic surface", "Curved arc"]
+  },
+  "reveal": {
+    "revealed_at": "2026-12-01T11:00:00Z",
+    "target_code": "FIXTURE-T-002",
+    "target_summary": "Fictional steel arch bridge"
+  }
+}

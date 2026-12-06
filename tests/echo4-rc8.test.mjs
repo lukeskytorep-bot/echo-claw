@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildPlan, doctor, preflight, rollbackTransaction, setup } from '../installer/echo4-install.mjs';
-import { assertRuntimeRegistration, resolveOpenClawLaunch } from '../installer/host-ops.mjs';
+import { assertRuntimeRegistration, MONITOR_REFERENCE_FILES, resolveOpenClawLaunch } from '../installer/host-ops.mjs';
 import { createEchoPluginDefinition } from '../src/openclaw/plugin-definition.mjs';
 
 const fake = fileURLToPath(new URL('./fixtures/fake-openclaw.mjs', import.meta.url));
@@ -71,7 +71,15 @@ test('managed setup is repeatable, defers reload and rolls back without uninstal
   };
   assert.equal(preflight({ ...opts, source: 'managed' }).status, 'READY_TO_INSTALL');
   assert.equal(doctor(opts).status, 'SETUP_REQUIRED');
+  fs.mkdirSync(path.join(dir, 'm', 'memory'), { recursive: true });
+  const personalNote = path.join(dir, 'm', 'memory', 'example.md');
+  fs.writeFileSync(personalNote, 'Monitor notebook');
   const first = setup(opts);
+  for (const name of MONITOR_REFERENCE_FILES) {
+    assert.equal(fs.readFileSync(path.join(dir, 'm', name), 'utf8'),
+      fs.readFileSync(new URL(`../agents/monitor/${name}`, import.meta.url), 'utf8'));
+    assert.equal(fs.existsSync(path.join(dir, 'v', name)), false);
+  }
   assert.equal(first.status, 'RELOAD_PENDING');
   assert.equal(first.training.advisorStatus, 'ADVISOR_NOT_CONFIGURED');
   assert.equal(doctor(opts).status, 'RELOAD_PENDING');
@@ -86,6 +94,8 @@ test('managed setup is repeatable, defers reload and rolls back without uninstal
   assert.equal(rollbackTransaction({ command: fake, transactionDir: first.transactionDir }).ok, true);
   assert.equal(state().installed, true);
   assert.equal(fs.existsSync(path.join(dir, 'm', 'AGENTS.md')), false);
+  for (const name of MONITOR_REFERENCE_FILES) assert.equal(fs.existsSync(path.join(dir, 'm', name)), false);
+  assert.equal(fs.readFileSync(personalNote, 'utf8'), 'Monitor notebook');
 });
 
 test('OpenClaw 2026.12.1 reports plugin import inside its runtime record', () => {
@@ -106,7 +116,7 @@ test('OpenClaw 2026.12.1 reports plugin import inside its runtime record', () =>
     { code: 'RUNTIME_REGISTRATION_INCOMPLETE' });
 });
 
-test('E5-1 binds a native Advisor and rolls back only ECHO changes', (t) => {
+test('E5-2 provisions the bound Advisor library, repairs missing files and preserves personal memory', (t) => {
   const dir = temp(t);
   const stateFile = path.join(dir, 'host.json');
   const advisorWorkspace = path.join(dir, 'advisor');
@@ -145,6 +155,17 @@ test('E5-1 binds a native Advisor and rolls back only ECHO changes', (t) => {
   fs.writeFileSync(stateFile, JSON.stringify(aliasHost));
   assert.throws(() => buildPlan({ ...opts, advisorAgentId: 'advisor' }), { code: 'ADVISOR_PATH_OVERLAP' });
   fs.writeFileSync(stateFile, JSON.stringify(host));
+  const library = path.join(advisorWorkspace, 'echo-advisor-library');
+  const bundled = new URL('../agents/advisor/echo-advisor-library/', import.meta.url);
+  const index = path.join(library, 'INDEX.md');
+  const libraryNames = fs.readdirSync(bundled);
+  const foreign = path.join(dir, 'foreign-library');
+  fs.mkdirSync(foreign);
+  fs.symlinkSync(foreign, library, 'junction');
+  assert.throws(() => setup({ ...opts, advisorAgentId: 'advisor' }), { code: 'UNSAFE_WORKSPACE_FILE' });
+  assert.deepEqual(fs.readdirSync(foreign), []);
+  fs.unlinkSync(library);
+
   const install = setup({ ...opts, advisorAgentId: 'advisor' });
   assert.equal(install.training.advisorStatus, 'ADVISOR_CONFIGURED');
   assert.equal(install.training.roles.monitor.model, 'other/monitor');
@@ -156,10 +177,48 @@ test('E5-1 binds a native Advisor and rolls back only ECHO changes', (t) => {
   assert.equal(diag.status, 'READY');
   assert.equal(diag.training.advisorStatus, 'ADVISOR_AUTH_REQUIRED');
   assert.deepEqual(diag.training.roles.advisor.missingProviders, ['openai']);
+  assert.equal(install.training.advisorLibrary.status, 'FILES_VERIFIED');
+  assert.equal(install.training.advisorLibrary.fileCount, 15);
+  for (const name of libraryNames) {
+    assert.deepEqual(fs.readFileSync(path.join(library, name)), fs.readFileSync(new URL(name, bundled)));
+  }
+  for (const workspace of [opts.viewerWorkspace, opts.monitorWorkspace, opts.dataDir]) {
+    assert.equal(fs.existsSync(path.join(workspace, 'echo-advisor-library')), false);
+  }
+  assert.equal(diag.training.advisorLibrary.workspacePolicy, 'WORKSPACE_ONLY_REQUIRED');
+  const restricted = state();
+  restricted.config.tools = { fs: { workspaceOnly: true } };
+  fs.writeFileSync(stateFile, JSON.stringify(restricted));
+  assert.equal(diag.training.advisorLibrary.workspace, fs.realpathSync(advisorWorkspace));
+  const personal = path.join(library, 'my-exercises.md');
+  fs.writeFileSync(personal, 'Personal exercises');
+  fs.rmSync(index);
+  assert.equal(doctor(opts).training.advisorLibrary.status, 'FILE_MISMATCH');
   const patches = state().commands.filter((command) => command[1] === 'patch').length;
-  assert.equal(setup(opts).training.advisorStatus, 'ADVISOR_CONFIGURED');
+  const verified = setup(opts).training;
+  assert.equal(verified.advisorStatus, 'ADVISOR_CONFIGURED');
+  assert.equal(verified.advisorLibrary.status, 'FILES_VERIFIED');
+  assert.equal(verified.advisorLibrary.nativeRead, 'NOT_TESTED');
+  assert.equal(verified.advisorLibrary.workspacePolicy, 'WORKSPACE_ONLY_CONFIGURED');
   assert.equal(state().commands.filter((command) => command[1] === 'patch').length, patches);
+  const manifestPath = path.join(library, 'manifest.json');
+  const completeManifest = fs.readFileSync(manifestPath, 'utf8');
+  const incompleteManifest = JSON.parse(completeManifest);
+  incompleteManifest.files = incompleteManifest.files.filter(entry => entry.file === 'INDEX.md');
+  fs.writeFileSync(manifestPath, JSON.stringify(incompleteManifest));
+  assert.equal(doctor(opts).training.advisorLibrary.status, 'INCOMPLETE_LIBRARY');
+  fs.writeFileSync(manifestPath, completeManifest);
+  const indexText = fs.readFileSync(index, 'utf8');
+  assert.equal(indexText, fs.readFileSync(new URL('INDEX.md', bundled), 'utf8'));
+  fs.appendFileSync(index, '\nchanged');
+  assert.equal(doctor(opts).training.advisorLibrary.status, 'FILE_MISMATCH');
+  assert.throws(() => setup(opts), { code: 'WORKSPACE_CONFLICT' });
+  assert.equal(fs.readFileSync(index, 'utf8'), indexText + '\nchanged');
+  assert.equal(rollbackTransaction({ command: fake, transactionDir: install.transactionDir }).status, 'ROLLBACK_BLOCKED_USER_CHANGES');
+  fs.writeFileSync(index, indexText);
   assert.equal(rollbackTransaction({ command: fake, transactionDir: install.transactionDir }).ok, true);
+  assert.deepEqual(fs.readdirSync(library), ['my-exercises.md']);
+  assert.equal(fs.readFileSync(personal, 'utf8'), 'Personal exercises');
   assert.equal(fs.existsSync(advisorFile), false);
   assert.equal(fs.readFileSync(path.join(advisorWorkspace, 'AGENTS.md'), 'utf8'), 'Existing agent instructions');
   assert.equal(fs.readFileSync(path.join(advisorWorkspace, 'MEMORY.md'), 'utf8'), 'Existing memory');

@@ -72,3 +72,41 @@ configuration. Provider connectivity needs a separate live test. The owner
 agent can relay setup guidance in chat when asked about full training.
 E5-1 configures roles. Full training with automatic post-Reveal consultation
 requires the later ECHO-5 workflow.
+
+### Advisor reference library
+
+Setup installs the bundled library into the bound Advisor workspace. It
+creates `echo-advisor-library/INDEX.md` together with the Devils Tower and
+Harvey sessions and the Gemma notes. Rerunning setup restores missing
+bundled files and preserves personal files. Setup reports a conflict if
+an existing bundled file contains different content.
+
+Doctor reports the workspace path and library status in
+`training.advisorLibrary`. `FILES_VERIFIED` means the installed references
+match the bundled source manifest. ECHO gives the library pointer to the
+Advisor. Verifying the files does not exercise the native reader.
+
+The bundled library contains public training material, including the full
+protocols and both vocabularies. See [NOTICE.md](NOTICE.md) and
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for licensing and credits.
+
+### Monitor references
+
+Setup copies `MONITOR-RV.txt` and `MONITOR-TELEPATHY.txt` into the Monitor
+workspace together with the short `MONITOR-DESCRIPTORS.md` field guide.
+The Monitor receives the guide along with the reference on request. The
+instructions are in English. The Monitor uses the session language
+for replies. On its first decision, it uses `echo_monitor_session` with
+`action: "monitor_reference"` and the ECHO `session_id` to read the complete
+reference selected for that session. ECHO asks again after a host restart or
+a new host session context. If the conversation was shortened in place and the
+reference is no longer available, the Monitor is instructed to read it again.
+
+ECHO supplies a short checkpoint prompt, specific instructions at T8 for
+preparing T9, and assessment and memory guidance after Reveal. The original
+reference files serve as examples and methods. ECHO governs session actions.
+
+Doctor reports the workspace tool policy separately from the public library's
+integrity check. Review the host policy for live blind targets, personal
+agent memory and any additional owner-supplied data. The installer leaves
+the host-wide policy under operator control.

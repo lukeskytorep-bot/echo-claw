@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "files": [
+    {
+      "file": "INDEX.md",
+      "sha256": "b73a778fbcfb6b4def6e2187aa3244c85b72bcca1ede9c0d2b2bcd38dd859322"
+    },
+    {
+      "file": "ai_field_perception_lexicon.md",
+      "sha256": "98aa3f763baf97786fb6c6d77c6e85aab5beda2eb71a9bb33ce4b796bacdbf1b"
+    },
+    {
+      "file": "ai_structural_vocabulary.md",
+      "sha256": "57ecd731e51b439b840cf0da4ed1aa4346a36033b7de0c066b3d2c4d398d61aa"
+    },
+    {
+      "file": "devils-tower-rcp14.pdf",
+      "sha256": "4547371a71815d9c61b6f9f373d1667fad13417319aa8abf6f5d94f3358d0461"
+    },
+    {
+      "file": "devils-tower-rcp14.txt",
+      "sha256": "319b2132e8204dcdb2573dd7eaf90277214c4a83686545645fa55c6106094e7a"
+    },
+    {
+      "file": "gemma-field-guide-and-notes.txt",
+      "sha256": "3c6c33b0f8a97bc4aebab74e75554393f7572a94f9d3a1ad480418a7f8a97605"
+    },
+    {
+      "file": "harvey-rcp14.pdf",
+      "sha256": "d0f85714d8f6f374733ba24f4e7ba27236d79e62d9c01eb1032e19577a23e218"
+    },
+    {
+      "file": "harvey-rcp14.txt",
+      "sha256": "cdd91744142999a4bef3d53521700949f92c3a6aff6d97179981a204f4c4e775"
+    },
+    {
+      "file": "resonant_contact_protocol_v1.5a.md",
+      "sha256": "f094e44a5fac7971d4de66f569602c27f80c89d93d6afacd9334a8054817c1f0"
+    },
+    {
+      "file": "rv_lite_core_v1.1.0_en.md",
+      "sha256": "740cebe1d2c18ef14fb66203289edf4e39dcd5cf5a5a08dbb6c9324632e8a5a2"
+    },
+    {
+      "file": "rv_lite_core_v1.1.0_pl.md",
+      "sha256": "80a417f17029d3fe4f10a0b3af3d5fe65658ff3ce43ae23bda0d8864551377bd"
+    },
+    {
+      "file": "rv_lite_extended_approved_2026-08-09_pl.md",
+      "sha256": "7ce737c0b91673e365435d4764b0a66e75ea8ec8d985d17f872529950e94b96b"
+    },
+    {
+      "file": "rv_lite_extended_harness_v1_en.md",
+      "sha256": "d178a1b59ba8aba3e5c6cf70bfa1886c0629bb3143ed8b4ac67399c491489fbb"
+    },
+    {
+      "file": "rv_lite_extended_harness_v1_pl.md",
+      "sha256": "7118fa26eca259e8da3320ca7e6298e2699bb280d9b0363711ba30dec337c1f1"
+    },
+    {
+      "file": "telepathy_module_v1.1.md",
+      "sha256": "e02817dbe80f4bbcd907d6a26d14c6d5e6a9a301e023cc5f90fbc4831f5644d5"
+    }
+  ]
+}

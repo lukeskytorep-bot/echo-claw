@@ -1,0 +1,29 @@
+{
+  "fixture_id": "index-04-duplicate-id",
+  "fixture_note": "PROVISIONAL FICTIONAL SCHEMA FOR TASK 3 VALIDATION ONLY.",
+  "index_version": "0.1-fixture",
+  "entries": [
+    {
+      "entry_id": "lib-lex-001",
+      "title": "First Entry With ID lib-lex-001",
+      "path": "docs/lexicon_sample_en.md",
+      "language": "en",
+      "source_version": "1.0-fixture",
+      "origin_class": "reference_material",
+      "page_start": 1,
+      "page_end": 2,
+      "page_count": 3
+    },
+    {
+      "entry_id": "lib-lex-001",
+      "title": "Duplicate Entry Reusing ID lib-lex-001",
+      "path": "docs/protocol_rv_lite_sample.md",
+      "language": "en",
+      "source_version": "1.1.0-fixture",
+      "origin_class": "protocol_reference",
+      "page_start": 1,
+      "page_end": 2,
+      "page_count": 2
+    }
+  ]
+}

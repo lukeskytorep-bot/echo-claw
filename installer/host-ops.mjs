@@ -6,6 +6,22 @@ import { spawnSync } from 'node:child_process';
 export const ECHO4_OPENCLAW_MIN = '2026.12.1';
 export const ECHO4_OPENCLAW_MAX_EXCLUSIVE = '2026.12.2';
 export const ECHO4_PLUGIN_ID = 'echo-claw';
+export const ADVISOR_LIBRARY_DIRECTORY = 'echo-advisor-library';
+export const ADVISOR_LIBRARY_INDEX = 'INDEX.md';
+export const MONITOR_REFERENCE_FILES = Object.freeze(['MONITOR-RV.txt', 'MONITOR-TELEPATHY.txt']);
+export const MONITOR_DESCRIPTOR_FILE = 'MONITOR-DESCRIPTORS.md';
+
+// A per-agent false overrides a true global default in OpenClaw 2026.12.1.
+export function advisorWorkspacePolicy(config) {
+  if (config?.tools?.fs?.workspaceOnly !== true) return 'WORKSPACE_ONLY_REQUIRED';
+  const entries = [
+    ...Object.values(config.agents?.entries ?? {}),
+    ...(Array.isArray(config.agents?.list) ? config.agents.list : []),
+  ];
+  return entries.some(agent => agent?.tools?.fs?.workspaceOnly === false)
+    ? 'WORKSPACE_ONLY_OVERRIDE'
+    : 'WORKSPACE_ONLY_CONFIGURED';
+}
 
 export function parseVersion(text) {
   const m = String(text ?? '').match(/(\d{4}\.\d{1,2}\.\d+(?:-[0-9A-Za-z.-]+)?)/u);

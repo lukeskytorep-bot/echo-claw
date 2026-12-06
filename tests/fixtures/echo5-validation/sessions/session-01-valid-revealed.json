@@ -1,0 +1,43 @@
+{
+  "fixture_id": "session-01-valid-revealed",
+  "fixture_note": "PROVISIONAL FICTIONAL SESSION EXPORT FOR TASK 3 VALIDATION ONLY; production format owned by integrator.",
+  "session_id": "sess-fixture-2026-001",
+  "source_system": "ai-rv-harness-export-fixture",
+  "status": "CLOSED",
+  "revealed": true,
+  "protocol_id": "rv-lite-core",
+  "protocol_version": "1.1.0",
+  "viewer_agent_id": "echo-viewer",
+  "monitor_mode": "ai_monitor",
+  "monitor_agent_id": "echo-monitor",
+  "model_info": {
+    "viewer_model": "fictional-provider/model-v1",
+    "monitor_model": "fictional-provider/model-v1",
+    "temperature": "unknown"
+  },
+  "blind_evidence": {
+    "blind_session_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "observations": [
+      "Tall vertical white structure",
+      "Sound of water nearby",
+      "Bright intermittent light at top"
+    ],
+    "interpretations_aol": [
+      "AOL: lighthouse"
+    ]
+  },
+  "reveal": {
+    "revealed_at": "2026-12-01T10:15:00Z",
+    "target_code": "FIXTURE-T-001",
+    "target_summary": "Coastal stone lighthouse on rocky headland (fictional fixture target)"
+  },
+  "evaluation": {
+    "comparison_notes": "Strong match on verticality, water proximity, and light; early naming labeled as AOL.",
+    "judge_opinion": {
+      "label": "opinion_not_ground_truth",
+      "score": 4.2,
+      "scale": "0-5",
+      "limitations": "Single fictional judge pass; not empirical proof."
+    }
+  }
+}

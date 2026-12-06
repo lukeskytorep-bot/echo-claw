@@ -1,0 +1,27 @@
+{
+  "fixture_id": "session-05-missing-metadata-unknown",
+  "fixture_note": "PROVISIONAL FICTIONAL SESSION EXPORT WITH MISSING OPTIONAL METADATA (must stay 'unknown', never fabricated or 0).",
+  "session_id": "sess-fixture-2026-005",
+  "source_system": "ai-rv-harness-export-fixture",
+  "status": "CLOSED",
+  "revealed": true,
+  "protocol_id": "rv-lite-extended",
+  "protocol_version": "1.1.0",
+  "viewer_agent_id": "echo-viewer",
+  "monitor_mode": "human_user",
+  "model_info": {
+    "viewer_model": "unknown",
+    "temperature": "unknown"
+  },
+  "blind_evidence": {
+    "observations": ["Dark circular basin", "Steam rising", "Sulfurous odor"]
+  },
+  "reveal": {
+    "revealed_at": "2026-12-02T09:00:00Z",
+    "target_code": "FIXTURE-T-005",
+    "target_summary": "Fictional geothermal hot spring"
+  },
+  "evaluation": {
+    "judge_opinion": null
+  }
+}

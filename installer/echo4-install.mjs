@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {
   ECHO4_PLUGIN_ID, ECHO4_OPENCLAW_MIN, ECHO4_OPENCLAW_MAX_EXCLUSIVE,
+  ADVISOR_LIBRARY_DIRECTORY, ADVISOR_LIBRARY_INDEX, MONITOR_REFERENCE_FILES, MONITOR_DESCRIPTOR_FILE, advisorWorkspacePolicy,
   parseVersion, supportedOpenClawVersion, supportedNodeVersion, expandHome,
   runOpenClaw, parseJsonOutput, readConfigPath, setConfigPath, unsetConfigPath,
   assertRuntimeRegistration, ownerToolPolicy, checkLocalSdk, prepareLocalSdk, resolveLocalSdkPackage, ensureDir, writeJson, stamp,
@@ -16,6 +17,8 @@ const statePath = (name) => STATE_DIR ? path.join(expandHome(STATE_DIR), name) :
 const DEFAULT_MONITOR_WORKSPACE = statePath('workspace-echo-monitor');
 const DEFAULT_VIEWER_WORKSPACE = statePath('workspace-echo-viewer');
 const DEFAULT_DATA_DIR = statePath('echo-claw');
+const roleWorkspaceFiles = ['AGENTS.md', 'SOUL.md'];
+const monitorWorkspaceFiles = [...roleWorkspaceFiles, ...MONITOR_REFERENCE_FILES, MONITOR_DESCRIPTOR_FILE];
 const CONFIG_PATHS = [
   'plugins.entries.echo-claw',
   'plugins.allow',
@@ -43,9 +46,9 @@ function workspaceFileStat(file) {
   return stat;
 }
 function fileSha256(file) { return workspaceFileStat(file) ? sha256Buffer(fs.readFileSync(file)) : null; }
-function checkWorkspaceFiles(...dirs) {
+function checkWorkspaceFiles(monitor, viewer) {
   const conflicts = [];
-  for (const dir of dirs) for (const name of ['AGENTS.md', 'SOUL.md']) {
+  for (const [dir, names] of [[monitor, monitorWorkspaceFiles], [viewer, roleWorkspaceFiles]]) for (const name of names) {
     const file = path.join(physicalWorkspace(dir), name);
     try { workspaceFileStat(file); }
     catch (error) { conflicts.push({ path: file, code: error.code ?? 'WORKSPACE_FILE_CHECK_FAILED', message: error.message }); }
@@ -210,6 +213,89 @@ function checkAdvisor(agentId, agents, { monitorWorkspace, viewerWorkspace, data
   return { agentId, workspace: dest, agentDir: physicalWorkspace(agentDir) };
 }
 
+function assertAdvisorLibraryDirectory(directory) {
+  if (physicalWorkspace(directory) !== directory) {
+    throw Object.assign(new Error(`Unsafe Advisor library directory: ${directory}`), { code: 'UNSAFE_WORKSPACE_FILE' });
+  }
+}
+
+function advisorLibrarySource() {
+  return path.join(physicalWorkspace(ADVISOR_SOURCE), ADVISOR_LIBRARY_DIRECTORY);
+}
+const previousAdvisorLibraryHashes = new Map([
+  ['INDEX.md', '0fb715847fd5853444b14a2bc62b0aa8e2a0eda06d4dafcca2a27ae8269db9cb'],
+  ['manifest.json', '75cf2a8ab17f6f04c00755db5dd9c747f83977dc0bfbbf052e91d50c2bbdc4f7'],
+]);
+
+function inspectAdvisorLibrary(directory, required = []) {
+  try {
+    let dir;
+    try { dir = fs.lstatSync(directory); }
+    catch (error) {
+      if (error.code === 'ENOENT') return { status: 'NOT_INSTALLED' };
+      throw error;
+    }
+    if (!dir.isDirectory() || dir.isSymbolicLink()) return { status: 'INVALID_DIRECTORY' };
+    assertAdvisorLibraryDirectory(directory);
+    const manifestPath = path.join(directory, 'manifest.json');
+    const manifestStat = workspaceFileStat(manifestPath);
+    if (!manifestStat || manifestStat.size > 64 * 1024) return { status: 'INVALID_MANIFEST' };
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const files = manifest?.files;
+    if (manifest?.version !== 1 || !Array.isArray(files) || files.length > 100 || !files.every(entry =>
+      typeof entry?.file === 'string' && /^[a-z0-9][a-z0-9._-]{0,127}\.(?:md|pdf|txt)$/iu.test(entry.file)
+        && typeof entry.sha256 === 'string' && /^[a-f0-9]{64}$/u.test(entry.sha256))) {
+      return { status: 'INVALID_MANIFEST' };
+    }
+    const names = new Set(files.map(entry => entry.file.toLowerCase()));
+    if (names.size !== files.length || !files.some(entry => entry.file === ADVISOR_LIBRARY_INDEX)) {
+      return { status: 'INVALID_MANIFEST' };
+    }
+    const entries = new Map(files.map(entry => [entry.file, entry.sha256]));
+    for (const { file, sha256 } of required) {
+      if (!entries.has(file)) return { status: 'INCOMPLETE_LIBRARY', file };
+      if (entries.get(file) !== sha256) return { status: 'FILE_MISMATCH', file };
+    }
+    for (const { file, sha256 } of files) {
+      const filePath = path.join(directory, file);
+      const stat = workspaceFileStat(filePath);
+      if (!stat || stat.size === 0 || stat.size > 32 * 1024 * 1024 || fileSha256(filePath) !== sha256) {
+        return { status: 'FILE_MISMATCH', file };
+      }
+    }
+    return { status: 'FILES_VERIFIED', files };
+  } catch (error) {
+    return { status: 'INVALID_LIBRARY', errorCode: error.code ?? 'INVALID_MANIFEST' };
+  }
+}
+
+function advisorLibraryStatus(workspace) {
+  const relativeIndex = `${ADVISOR_LIBRARY_DIRECTORY}/${ADVISOR_LIBRARY_INDEX}`;
+  const source = inspectAdvisorLibrary(advisorLibrarySource());
+  if (source.status !== 'FILES_VERIFIED') return { workspace, relativeIndex, status: 'BUNDLED_LIBRARY_INVALID' };
+  const { files, ...status } = inspectAdvisorLibrary(path.join(workspace, ADVISOR_LIBRARY_DIRECTORY), source.files);
+  return {
+    workspace, relativeIndex, ...status,
+    ...(files ? { fileCount: files.length, nativeRead: 'NOT_TESTED' } : {}),
+  };
+}
+
+function planAdvisorLibrary(workspace, txDir) {
+  const source = advisorLibrarySource();
+  const library = inspectAdvisorLibrary(source);
+  if (library.status !== 'FILES_VERIFIED') {
+    throw Object.assign(new Error(`Bundled Advisor library failed verification: ${library.status}`), { code: 'ADVISOR_LIBRARY_INVALID' });
+  }
+  const dest = path.join(workspace, ADVISOR_LIBRARY_DIRECTORY);
+  assertAdvisorLibraryDirectory(dest);
+  return planWorkspace(source, dest, txDir, 'advisor-library', false,
+    [...library.files.map(entry => entry.file), 'manifest.json'], previousAdvisorLibraryHashes);
+}
+
+function assertWorkspaceChangeDestination(change) {
+  if (change.role === 'advisor-library') assertAdvisorLibraryDirectory(path.dirname(change.file));
+}
+
 function roleSummary({ command, advisorAgentId, monitorWorkspace, viewerWorkspace, dataDir, checkAuth = false }) {
   let agents;
   let inventoryError;
@@ -233,10 +319,22 @@ function roleSummary({ command, advisorAgentId, monitorWorkspace, viewerWorkspac
     }
   }
   let advisorStatus = 'ADVISOR_NOT_CONFIGURED';
+  let advisorLibrary = { status: 'ADVISOR_NOT_CONFIGURED' };
   if (advisorAgentId !== undefined) {
     try {
       if (!agents) throw Object.assign(new Error('Agent inventory unavailable'), { code: inventoryError });
       const advisor = checkAdvisor(advisorAgentId, agents, { monitorWorkspace, viewerWorkspace, dataDir });
+      advisorLibrary = advisorLibraryStatus(advisor.workspace);
+      try {
+        const read = key => readConfigPath(key, { command }).value;
+        const workspaceOnly = read('tools.fs.workspaceOnly');
+        advisorLibrary.workspacePolicy = advisorWorkspacePolicy({
+          tools: { fs: { workspaceOnly } },
+          agents: workspaceOnly === true ? read('agents') : undefined,
+        });
+      } catch {
+        advisorLibrary.workspacePolicy = 'WORKSPACE_ONLY_UNVERIFIED';
+      }
       const installed = fileSha256(path.join(advisor.workspace, ADVISOR_INSTRUCTIONS))
         === fileSha256(path.join(ADVISOR_SOURCE, ADVISOR_INSTRUCTIONS));
       advisorStatus = !installed ? 'ADVISOR_SETUP_REQUIRED'
@@ -244,12 +342,15 @@ function roleSummary({ command, advisorAgentId, monitorWorkspace, viewerWorkspac
         : roles.advisor.missingProviders?.length ? 'ADVISOR_AUTH_REQUIRED'
         : checkAuth && !Array.isArray(roles.advisor.missingProviders) ? 'ADVISOR_AUTH_UNVERIFIED'
         : 'ADVISOR_CONFIGURED';
-    } catch (error) { advisorStatus = error.code ?? 'ADVISOR_CHECK_FAILED'; }
+    } catch (error) {
+      advisorStatus = error.code ?? 'ADVISOR_CHECK_FAILED';
+      advisorLibrary = { status: 'ADVISOR_UNVERIFIED' };
+    }
   }
   const hint = roles.advisor.model && roles.advisor.model === roles.viewer.model
     ? 'Advisor and Viewer report the same model. Credential independence is unverified. Prefer a different model when sharing a key.'
     : 'Prefer a different Advisor model when sharing the Viewer key; the same model is supported with separate access.';
-  return { roles, inventoryError, advisorStatus, fullTrainingAvailable: false, providerConnectivity: 'NOT_TESTED',
+  return { roles, inventoryError, advisorStatus, advisorLibrary, fullTrainingAvailable: false, providerConnectivity: 'NOT_TESTED',
     advisorSetup: advisorSetupHint, advisorModelHint: hint,
     monitorSetup: 'Monitor inherits the OpenClaw default unless a model is set for its agent. Change it in the native agent configuration.',
     nextStage: 'Post-Reveal training workflow pending.',
@@ -344,7 +445,7 @@ function backupFolderFor(txDir, role, destDir) {
   return path.join(txDir, 'workspace-backup', role, id);
 }
 
-function planWorkspace(srcDir, destDir, txDir, role, force = false, names = ['AGENTS.md', 'SOUL.md']) {
+function planWorkspace(srcDir, destDir, txDir, role, force = false, names = roleWorkspaceFiles, previousHashes = new Map()) {
   const changes = [];
   for (const name of names) {
     const source = path.join(srcDir, name), dest = path.join(destDir, name);
@@ -353,18 +454,23 @@ function planWorkspace(srcDir, destDir, txDir, role, force = false, names = ['AG
     if (workspaceFileStat(dest)) {
       const existing = fs.readFileSync(dest);
       if (Buffer.compare(existing, content) === 0) { changes.push({ role, file: dest, source, action: 'unchanged', installedSha256 }); continue; }
-      if (!force) { const e = new Error(`workspace conflict: ${dest}`); e.code = 'WORKSPACE_CONFLICT'; throw e; }
+      const originalSha256 = sha256Buffer(existing);
+      if (!force && previousHashes.get(name) !== originalSha256) { const e = new Error(`workspace conflict: ${dest}`); e.code = 'WORKSPACE_CONFLICT'; throw e; }
       const backup = path.join(backupFolderFor(txDir, role, destDir), name); ensureDir(path.dirname(backup)); fs.copyFileSync(dest, backup);
-      changes.push({ role, file: dest, source, action: 'overwritten', backup, originalSha256: sha256Buffer(existing), installedSha256 });
+      changes.push({ role, file: dest, source, action: 'overwritten', backup, originalSha256, installedSha256 });
     } else changes.push({ role, file: dest, source, action: 'created', installedSha256 });
   }
   return changes;
 }
 function applyWorkspacePlan(changes = []) {
   // Check all destinations before writing any file; repeat immediately before each copy.
-  for (const c of changes) workspaceFileStat(c.file);
+  for (const c of changes) {
+    assertWorkspaceChangeDestination(c);
+    workspaceFileStat(c.file);
+  }
   for (const c of changes) if (c.action !== 'unchanged') {
     ensureDir(path.dirname(c.file));
+    assertWorkspaceChangeDestination(c);
     const current = fileSha256(c.file);
     if (current !== (c.originalSha256 ?? null)) throw Object.assign(new Error(`Workspace changed after planning: ${c.file}`), { code: 'WORKSPACE_CONFLICT' });
     fs.copyFileSync(c.source, c.file, c.action === 'created' ? fs.constants.COPYFILE_EXCL : 0);
@@ -375,7 +481,10 @@ function verifyWorkspaceInstalled(changes = []) {
   for (const c of changes) {
     if (c.action === 'unchanged') continue;
     let current;
-    try { current = fileSha256(c.file); }
+    try {
+      assertWorkspaceChangeDestination(c);
+      current = fileSha256(c.file);
+    }
     catch (error) { conflicts.push({ phase: 'workspace-user-change', role: c.role, file: c.file, error: error.message }); continue; }
     const safe = c.action === 'created'
       ? (current === c.installedSha256 || current === null)
@@ -393,7 +502,9 @@ function restoreWorkspace(changes = [], { forceUserChanges = false } = {}) {
     if (conflicts.length) return { errors, conflicts };
   }
   for (const c of [...changes].reverse()) {
+    if (c.action === 'unchanged') continue;
     try {
+      assertWorkspaceChangeDestination(c);
       const current = fileSha256(c.file);
       if (c.action === 'created') {
         if (forceUserChanges || current === c.installedSha256) fs.rmSync(c.file, { force: true });
@@ -539,12 +650,15 @@ export function install({ command, advisorAgentId, source = 'local-link', gitRef
     const monitorDest = physicalWorkspace(monitorWorkspace), viewerDest = physicalWorkspace(viewerWorkspace);
     if (workspaceOverlap(monitorDest, viewerDest)) { const e = new Error('Monitor and Viewer workspaces must be distinct and non-overlapping'); e.code = 'WORKSPACE_OVERLAP'; throw e; }
     assertWorkspaceFiles(monitorDest, viewerDest);
-    const monitorPlan = planWorkspace(path.join(ROOT, 'agents', 'monitor'), monitorDest, txDir, 'monitor', forceConflicts);
+    const monitorPlan = planWorkspace(path.join(ROOT, 'agents', 'monitor'), monitorDest, txDir, 'monitor', forceConflicts, monitorWorkspaceFiles);
     const viewerPlan = planWorkspace(path.join(ROOT, 'agents', 'viewer'), viewerDest, txDir, 'viewer', forceConflicts);
     if (plan.advisor) {
       const current = checkAdvisor(plan.advisor.agentId, listAgents(command), { monitorWorkspace, viewerWorkspace, dataDir });
       if (!sameValue(current, plan.advisor)) throw Object.assign(new Error('Advisor directories changed during setup.'), { code: 'ADVISOR_CHANGED' });
-      tx.workspaceChanges.push(...planWorkspace(ADVISOR_SOURCE, current.workspace, txDir, 'advisor', false, [ADVISOR_INSTRUCTIONS]));
+      tx.workspaceChanges.push(
+        ...planWorkspace(ADVISOR_SOURCE, current.workspace, txDir, 'advisor', false, [ADVISOR_INSTRUCTIONS]),
+        ...planAdvisorLibrary(current.workspace, txDir),
+      );
     }
     tx.workspaceChanges.push(...monitorPlan, ...viewerPlan); tx.phase = 'WORKSPACE_PLANNED'; writeJson(txFile, tx);
     const patch = {};
@@ -570,7 +684,13 @@ export function install({ command, advisorAgentId, source = 'local-link', gitRef
     setIfChanged('plugins.entries.echo-claw.hooks.allowPromptModification', true);
 
     applyWorkspacePlan(tx.workspaceChanges); tx.phase = 'WORKSPACE_APPLIED'; writeJson(txFile, tx);
-    if (plan.advisor) setIfChanged('plugins.entries.echo-claw.config.advisorAgentId', plan.advisor.agentId);
+    if (plan.advisor) {
+      const library = advisorLibraryStatus(plan.advisor.workspace);
+      if (library.status !== 'FILES_VERIFIED') {
+        throw Object.assign(new Error(`Installed Advisor library failed verification: ${library.status}`), { code: 'ADVISOR_LIBRARY_INVALID' });
+      }
+      setIfChanged('plugins.entries.echo-claw.config.advisorAgentId', plan.advisor.agentId);
+    }
     setIfChanged('agents.entries.echo-monitor.workspace', monitorWorkspace);
     setIfChanged('agents.entries.echo-monitor.skills', []);
     setIfChanged('agents.entries.echo-monitor.tools.allow', ['echo_monitor_session']);
@@ -712,7 +832,7 @@ export function doctor(options = {}) {
         if (typeof workspace === 'string' && workspace.trim()) {
           const dir = physicalWorkspace(workspace);
           workspaces[role] = dir;
-          check.ok = Array.isArray(skills) && skills.length === 0 && ['AGENTS.md', 'SOUL.md'].every((name) =>
+          check.ok = Array.isArray(skills) && skills.length === 0 && (role === 'monitor' ? monitorWorkspaceFiles : roleWorkspaceFiles).every((name) =>
             fileSha256(path.join(dir, name)) === fileSha256(path.join(ROOT, 'agents', role, name)));
         }
       } catch (error) {
@@ -742,22 +862,22 @@ export function doctor(options = {}) {
 }
 
 function usage() {
-  return `ECHO-4 installer\n\nCommands:\n  preflight [--source local-link|managed] [--require-gateway] [--json]\n  plan [--json]\n  diagnose [--json]\n  doctor | status [--json]\n  setup --accept-capabilities [--advisor-agent <id>] [--defer-reload] [--json]\n  install [--source local-link|git] [--git-ref <ref>] --accept-capabilities [--force-conflicts] [--json]\n  rollback --transaction <dir> [--force-user-changes] [--json]\n\nEnvironment:\n  ECHO_OPENCLAW_BIN  override OpenClaw executable (used by tests too)\n`;
+  return `ECHO-4 installer\n\nCommands:\n  preflight [--source local-link|managed] [--require-gateway] [--json]\n  plan [--json]\n  diagnose [--json]\n  doctor | status [--json]\n  setup --accept-capabilities [--advisor-agent <id>] [--defer-reload] [--json]\n  install [--source local-link|git] [--git-ref <ref>] [--advisor-agent <id>] --accept-capabilities [--force-conflicts] [--json]\n  rollback --transaction <dir> [--force-user-changes] [--json]\n\nEnvironment:\n  ECHO_OPENCLAW_BIN  override OpenClaw executable (used by tests too)\n`;
 }
 
 async function main() {
   const args = process.argv.slice(2), action = args[0]; const command = process.env.ECHO_OPENCLAW_BIN || 'openclaw';
   if (!action || has(args, '--help')) { process.stdout.write(usage()); return; }
+  const advisorAgentId = argValue(args, '--advisor-agent');
+  if (has(args, '--advisor-agent') && (!advisorAgentId || advisorAgentId.startsWith('--'))) throw new Error('--advisor-agent requires an agent ID');
   let result;
   if (action === 'preflight') result = preflight({ command, requireGateway: has(args, '--require-gateway'), source: argValue(args, '--source', 'managed') });
   else if (action === 'plan') result = buildPlan({ command });
   else if (action === 'diagnose') result = diagnose({ command });
   else if (action === 'doctor' || action === 'status') result = doctor({ command });
   else if (action === 'setup') {
-    const advisorAgentId = argValue(args, '--advisor-agent');
-    if (has(args, '--advisor-agent') && (!advisorAgentId || advisorAgentId.startsWith('--'))) throw new Error('--advisor-agent requires an agent ID');
     result = setup({ command, advisorAgentId, deferReload: has(args, '--defer-reload'), acceptCapabilities: has(args, '--accept-capabilities'), forceConflicts: has(args, '--force-conflicts') });
-  } else if (action === 'install') result = install({ command, source: argValue(args, '--source', 'local-link'), gitRef: argValue(args, '--git-ref', null), deferReload: has(args, '--defer-reload'), forceConflicts: has(args, '--force-conflicts'), acceptCapabilities: has(args, '--accept-capabilities') });
+  } else if (action === 'install') result = install({ command, advisorAgentId, source: argValue(args, '--source', 'local-link'), gitRef: argValue(args, '--git-ref', null), deferReload: has(args, '--defer-reload'), forceConflicts: has(args, '--force-conflicts'), acceptCapabilities: has(args, '--accept-capabilities') });
   else if (action === 'rollback') result = rollbackTransaction({ command, transactionDir: argValue(args, '--transaction'), forceUserChanges: has(args, '--force-user-changes') });
   else throw new Error(`unknown action ${action}`);
   if (has(args, '--json')) jsonPrint(result); else process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

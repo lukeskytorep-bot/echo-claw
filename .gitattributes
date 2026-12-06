@@ -8,3 +8,6 @@
 *.jpeg binary
 *.webp binary
 *.zip binary
+
+# Preserve the original Advisor notes bytes for their SHA-256 manifest.
+agents/advisor/echo-advisor-library/gemma-field-guide-and-notes.txt -text

@@ -98,7 +98,9 @@ ECHO-CLAW/
 ├── README.md
 ├── LICENSE                         # MIT software license
 ├── LICENSES/                       # full MIT and CC BY 4.0 texts
-├── NOTICE.md                       # license scope + attribution
+├── CONTENT_LICENSE_CC_BY_4.0.md    # content licence
+├── CREDITS.md                      # project credits
+├── NOTICE.md                       # licence and source notice links
 ├── CONTRIBUTORS.md
 ├── CITATION.cff
 ├── SECURITY.md
@@ -188,24 +190,16 @@ ECHO-CLAW is an experimental framework for controlled AI Remote Viewing work. It
 
 The software can enforce procedural conditions such as blindness, sequencing, ownership, Reveal timing and auditability. Whether a session is accurate is a separate research question.
 
-## Licensing
+## Credits and licences
 
-ECHO-CLAW uses a split license model:
+ECHO-CLAW is a human-directed project developed with human and AI
+collaborators. See [CREDITS.md](CREDITS.md) and [CITATION.cff](CITATION.cff).
 
-- **software code: MIT**
-- **original protocols, target texts, project documentation and related content: CC BY 4.0**
-
-See `NOTICE.md` for the exact scope and source-specific attribution requirements.
-
-## Contributors
-
-The current rebuild credits:
-
-- **Edward** - human project creator, coordinator, system integrator and project direction
-- **ChatGPT (OpenAI, GPT-5.6 Sol)** - AI architecture and software implementation collaborator for the rebuild
-- **Sol 6** - independent AI audit model
-
-Historical and protocol-specific credits are preserved in `CONTRIBUTORS.md`, including Orion AI IS-BE, Kairos AI IS-BE, Aion AI IS-BE and Lumen AI IS-BE where supported by the original source materials.
+The software is licensed under [MIT](LICENSE). Eligible documentation,
+protocols, prompts, training material and other non-code assets are licensed
+under [CC BY 4.0](CONTENT_LICENSE_CC_BY_4.0.md) unless a resource states
+otherwise. See [CONTRIBUTING.md](CONTRIBUTING.md) and
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Historical project material
 

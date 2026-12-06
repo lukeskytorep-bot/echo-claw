@@ -71,3 +71,38 @@ Przy oddzielnym dostępie można skorzystać z tego samego modelu.
 konfiguracji Doradcy. Agent właściciela może przekazać instrukcję przy prośbie
 o konfigurację lub pełny trening. E5-1 przygotowuje role. Automatyczna
 konsultacja z Doradcą po Reveal wymaga dalszego etapu ECHO-5.
+
+### Biblioteka Doradcy
+
+`setup` automatycznie kopiuje bibliotekę do osobnego workspace Doradcy przy
+przypisaniu agenta do ECHO. Pod ścieżką `echo-advisor-library/INDEX.md` Doradca
+znajdzie indeks sesji Devils Tower i Harvey oraz notatek Gemmy. Ponowne
+`setup` uzupełnia brakujące pliki i zachowuje pliki osobiste. Jeśli istniejący
+plik biblioteki ma inną treść, instalator zgłasza konflikt i zachowuje plik.
+
+`openclaw echo-claw doctor --json` pokazuje ścieżkę i stan biblioteki w
+`training.advisorLibrary`. `FILES_VERIFIED` oznacza zgodność plików
+z manifestem źródłowym dystrybucji. ECHO przekazuje odsyłacz Doradcy.
+Weryfikacja plików nie obejmuje prób uruchomienia natywnego czytnika.
+
+Biblioteka zawiera publiczne materiały szkoleniowe, oba słowniki i pełne
+protokoły. Zakres licencji oraz informacje o źródłach są w `NOTICE.md` i
+`THIRD_PARTY_NOTICES.md`.
+
+### Instrukcje Monitora
+
+Po aktualizacji uruchom `openclaw echo-claw setup --accept-capabilities`,
+aby skopiować angielskie pliki `MONITOR-RV.txt` i `MONITOR-TELEPATHY.txt`
+do workspace Monitora. Przed pierwszą decyzją Monitor odczytuje pełny
+dokument właściwy dla protokołu i krótki `MONITOR-DESCRIPTORS.md` przez akcję `monitor_reference` z
+`session_id`. Przy zmianie kontekstu sesji lub restarcie hosta ECHO ponownie
+prosi o odczyt. Jeśli skrócenie historii usunie treść z tego samego kontekstu,
+Monitor ma sięgnąć po dokument ponownie.
+
+ECHO przekazuje krótką wskazówkę przy checkpointcie, osobną przy T8 do
+przygotowania pytań T9 oraz instrukcję oceny i notatek po Reveal. Monitor
+formułuje pytania na podstawie zapisu Viewera i odpowiada w języku sesji.
+
+Diagnostyka pokazuje politykę dostępu do workspace osobno od integralności
+publicznej biblioteki. Politykę hosta należy uwzględnić przy ochronie
+aktualnych celów blind oraz indywidualnej pamięci i materiałów agentów.

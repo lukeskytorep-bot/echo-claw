@@ -12,6 +12,7 @@ const reporter = reporterArg ? reporterArg.slice('--reporter='.length) : null;
 const groups = {
   echo2: ['tests/echo2.test.mjs'],
   echo3: ['tests/echo3-openclaw.test.mjs'],
+  echo5: ['tests/echo5-validation-fixtures.test.mjs'],
   echo4: [
     'tests/echo4-installer.test.mjs',
     'tests/echo4-installer-host1.test.mjs',
@@ -26,7 +27,7 @@ const groups = {
 };
 
 const files = scope === 'all'
-  ? [...groups.echo2, ...groups.echo3, ...groups.echo4]
+  ? [...groups.echo2, ...groups.echo3, ...groups.echo4, ...groups.echo5]
   : groups[scope];
 if (!files) {
   console.error(`Unknown test scope: ${scope}`);

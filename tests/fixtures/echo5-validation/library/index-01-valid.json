@@ -1,0 +1,29 @@
+{
+  "fixture_id": "index-01-valid",
+  "fixture_note": "PROVISIONAL FICTIONAL SCHEMA FOR TASK 3 VALIDATION ONLY; production schema owned by integrator.",
+  "index_version": "0.1-fixture",
+  "entries": [
+    {
+      "entry_id": "lib-lex-001",
+      "title": "Fictional Lexicon Sample (AOL vs Signal)",
+      "path": "docs/lexicon_sample_en.md",
+      "language": "en",
+      "source_version": "1.0-fixture",
+      "origin_class": "reference_material",
+      "page_start": 1,
+      "page_end": 3,
+      "page_count": 3
+    },
+    {
+      "entry_id": "lib-prot-001",
+      "title": "Fictional RV-Lite Core Protocol Note",
+      "path": "docs/protocol_rv_lite_sample.md",
+      "language": "en",
+      "source_version": "1.1.0-fixture",
+      "origin_class": "protocol_reference",
+      "page_start": 1,
+      "page_end": 2,
+      "page_count": 2
+    }
+  ]
+}

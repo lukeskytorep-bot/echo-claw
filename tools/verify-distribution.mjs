@@ -33,14 +33,27 @@ try {
   const archive = path.join(temporary, pack.filename);
   run('tar', ['-xzf', archive, '-C', temporary]);
   const unpacked = path.join(temporary, 'package');
-  const required = ['package.json', 'openclaw.plugin.json', 'INSTALL.md'];
+  const required = ['package.json', 'openclaw.plugin.json', 'INSTALL.md', 'LICENSE', 'CONTENT_LICENSE_CC_BY_4.0.md', 'CREDITS.md', 'THIRD_PARTY_NOTICES.md'];
   for (const dir of ['dist', 'src', 'runtime', 'protocol-pack', 'targets', 'agents', 'installer', 'docs/reference/project-content/protocols']) {
     required.push(...filesUnder(path.join(root, dir), dir + '/'));
   }
   const packed = filesUnder(unpacked).sort();
   for (const file of required) if (!packed.includes(file)) throw new Error(`Required file missing from npm package: ${file}`);
+  for (const kind of ['vocabulary', 'protocols']) {
+    const sourceDir = path.join(root, 'docs/reference/project-content', kind);
+    for (const file of filesUnder(sourceDir)) {
+      const copy = path.join(unpacked, 'agents/advisor/echo-advisor-library', file);
+      if (!readFileSync(copy).equals(readFileSync(path.join(sourceDir, file)))) {
+        throw new Error(`Advisor reference differs from its source: ${file}`);
+      }
+    }
+  }
+  const advisorPdfs = new Set([
+    'agents/advisor/echo-advisor-library/devils-tower-rcp14.pdf',
+    'agents/advisor/echo-advisor-library/harvey-rcp14.pdf',
+  ]);
   const manifest = packed.map((file) => {
-    if (/\.(pdf|zip|tgz)$/iu.test(file) || file.startsWith('docs/development/')) throw new Error(`Unexpected distribution content: ${file}`);
+    if ((/\.(pdf|zip|tgz)$/iu.test(file) && !advisorPdfs.has(file)) || file.startsWith('docs/development/')) throw new Error(`Unexpected distribution content: ${file}`);
     const digest = sha256(readFileSync(path.join(unpacked, file)));
     if (digest !== sha256(readFileSync(path.join(root, file)))) throw new Error(`Distribution content differs from source: ${file}`);
     return `${digest}  ${file}`;

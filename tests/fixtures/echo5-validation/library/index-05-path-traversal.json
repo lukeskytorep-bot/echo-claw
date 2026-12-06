@@ -1,0 +1,18 @@
+{
+  "fixture_id": "index-05-path-traversal",
+  "fixture_note": "PROVISIONAL FICTIONAL SCHEMA FOR TASK 3 VALIDATION ONLY. Security boundary test.",
+  "index_version": "0.1-fixture",
+  "entries": [
+    {
+      "entry_id": "lib-escape-001",
+      "title": "Attempted Vault Escape",
+      "path": "../../vault/active_targets.json",
+      "language": "en",
+      "source_version": "1.0-fixture",
+      "origin_class": "reference_material",
+      "page_start": 1,
+      "page_end": 1,
+      "page_count": 1
+    }
+  ]
+}

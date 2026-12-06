@@ -1,0 +1,7 @@
+export const monitorCheckpointPrompt = "Review the Viewer's latest response and the current checkpoint. If an aspect merits further exploration, choose a method from the Monitor reference and write one concise, neutral follow-up grounded in what the Viewer already reported. You may formulate your own question. Ask for new observations and avoid suggesting an identity, explanation, or expected answer. If no follow-up is useful, continue using the action allowed by ECHO.";
+
+export const monitorT8Prompt = "Review the entire blind transcript. Prepare the neutral questions for T9 using aspects the Viewer has already reported. Phrase each question independently and leave the answer open. Avoid introducing a person, event, or interpretation that the Viewer did not report. Submit the questions through `freeze_t9` before continuing.";
+
+export const monitorReviewPrompt = "Compare the sealed blind transcript with the revealed target. Identify confirmed matches, partial matches, mismatches, and details the Reveal leaves unresolved. Review your own interventions: which questions helped the Viewer add useful observations, which may have led the Viewer, and what you would change next time. Keep this assessment separate from the sealed transcript. Respond in the session language.";
+
+export const monitorNotesPrompt = "If you learned something worth retaining, suggest a new note or a revision to an existing note in your own memory. Otherwise report `NO_CHANGE`.";

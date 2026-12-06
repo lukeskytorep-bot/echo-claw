@@ -1,0 +1,21 @@
+# ECHO-5 Zadanie 3 (E5-2 / E5-6) — Tabela oczekiwań dla próbek walidacji indeksu i importu
+
+> **Uwaga:** Wszystkie pliki w tym katalogu zawierają **wyłącznie fikcyjne dane testowe** na potrzeby walidacji logiki indeksu biblioteki i importu sesji. Produkcyjny format indeksu, rzeczywiste materiały dydaktyczne oraz prawdziwe eksporty z AI RV Harness dostarcza osoba prowadząca integrację (zgodnie z ECHO5 v1.2 §3.3 i §5.2).
+
+**Commit bazowy repozytorium:** `71f63638d98c3f1ff5783252789b1f15e5f4cdf7`  
+**Aktywne protokoły w `runtime/protocols.json`:** `rcp@1.5a`, `rv-lite-core@1.1.0`, `rv-lite-extended@1.1.0`, `telepathy@1.1`.
+
+## Tabela oczekiwań
+
+| ID próbki | Kategoria | Plik próbki | Przypadek testowy | Oczekiwany wynik | Kod powodu | Uzasadnienie | Odniesienie ECHO5 v1.2 |
+|---|---|---|---|---|---|---|---|
+| `LIB-01` | Indeks biblioteki | `library/index-01-valid.json` | Poprawna pozycja indeksu | **`ACCEPT`** | `VALID_INDEX` | Wszystkie wskazane pliki istnieją wewnątrz katalogu biblioteki, zakresy stron są poprawne (`1 <= page_start <= page_end <= page_count`), identyfikatory `entry_id` są unikalne, metadane pochodzenia są obecne. | §5.2 |
+| `LIB-02` | Indeks biblioteki | `library/index-02-missing-file.json` | Brakujący plik | **`REJECT`** | `MISSING_REFERENCED_FILE` | Wpis `lib-missing-001` wskazuje nieistniejący plik `docs/nonexistent_lexicon_chapter.md`. Indeks nie może przyjmować martwych ścieżek. | §2, §5.2 |
+| `LIB-03` | Indeks biblioteki | `library/index-03-invalid-page-range.json` | Błędny zakres stron | **`REJECT`** | `INVALID_PAGE_RANGE` | Zawiera odwrócony zakres (`page_start=5 > page_end=2`) oraz niedodatni początek i przekroczenie liczby stron (`page_start=0`, `page_end=4 > page_count=2`). | §5.2 |
+| `LIB-04` | Indeks biblioteki | `library/index-04-duplicate-id.json` | Powtórzony identyfikator | **`REJECT`** | `DUPLICATE_ENTRY_ID` | Identyfikator `lib-lex-001` występuje dwukrotnie dla różnych plików, co psuje jednoznaczność cytowań i audytu. | §5.2, §10 |
+| `LIB-05` | Indeks biblioteki | `library/index-05-path-traversal.json` | Wyjście ścieżką poza katalog biblioteki (dodatkowy test bezpieczeństwa) | **`REJECT`** | `PATH_TRAVERSAL_DENIED` | Ścieżka `../../vault/active_targets.json` wychodzi poza korzeń biblioteki. Biblioteka nigdy nie może wskazywać aktywnego Vault ani plików spoza katalogu biblioteki. | §5.2, §6 |
+| `SESS-01` | Import sesji | `sessions/session-01-valid-revealed.json` | Poprawna ujawniona sesja (`rv-lite-core@1.1.0`) | **`ACCEPT`** | `VALID_REVEALED_SESSION` | Sesja ma `status="CLOSED"`, `revealed=true`, pełny obiekt `reveal`, znany aktywny protokół z `runtime/protocols.json` oraz rozdzielone obserwacje, AOL i opinię Judge. | §5.2 |
+| `SESS-02` | Import sesji | `sessions/session-02-unknown-protocol-version.json` | Nieznana wersja protokołu (`rv-lite-core@9.9.9`) | **`REJECT`** | `UNKNOWN_PROTOCOL_VERSION` | Wersja `9.9.9` nie występuje w `runtime/protocols.json` (aktywna: `1.1.0`) ani na jawnej liście wersji archiwalnych. Importer nie może zgadywać semantyki nieznanego protokołu. | §3.2, §5.2, §8 |
+| `SESS-03` | Import sesji | `sessions/session-03-archival-rcp-1-4.json` | Archiwalna sesja `RCP 1.4` | **`ACCEPT_ARCHIVAL_ONLY`** | `ARCHIVAL_PROTOCOL_VERSION` | `rcp@1.4` nie jest aktywnym zamrożonym protokołem runtime (`runtime/protocols.json` zawiera `rcp@1.5a`). Jako ukończona i ujawniona sesja historyczna może zostać przyjęta **wyłącznie jako materiał archiwalny** z jawną flagą `active_runtime_compatible=false` i zachowaniem ograniczeń porównywalności. | §3.2, §5.2, §8 |
+| `SESS-04` | Import sesji | `sessions/session-04-without-reveal.json` | Sesja bez Reveal | **`REJECT`** | `MISSING_REVEAL` | `revealed=false` oraz `reveal=null`. Import doświadczeń musi odrzucać nieujawnione sesje, aby nie mieszać danych trwającego blind z biblioteką wiedzy. | §5.2, §6 |
+| `SESS-05` | Import sesji | `sessions/session-05-missing-metadata-unknown.json` | Brakujące metadane opcjonalne (dodatkowy test jakości danych) | **`ACCEPT_WITH_UNKNOWN_METADATA`** | `VALID_REVEALED_WITH_UNKNOWN_FIELDS` | Sesja ujawniona i zgodna z `rv-lite-extended@1.1.0`; brakujące pola (`viewer_model`, `temperature`, `judge_opinion`) muszą pozostać jawnie oznaczone jako `unknown`/`null`, nigdy nie mogą być fabrykowane ani zerowane. | §5.2, §9 |

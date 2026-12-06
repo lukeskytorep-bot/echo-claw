@@ -2,7 +2,9 @@
 
 This file records contribution roles. It is not a claim that an AI system has legal personhood, copyright ownership, or any status beyond the contribution record described here.
 
-## Current ECHO-CLAW rebuild
+For the active project credits, see [CREDITS.md](CREDITS.md).
+
+## Earlier ECHO-CLAW rebuild
 
 ### Edward
 
@@ -12,7 +14,7 @@ Edward defined the rebuild goals, approved protocol behavior and tasking modes, 
 
 ### ChatGPT - OpenAI, GPT-5.6 Sol
 
-AI architecture and software implementation collaborator for the current rebuild.
+AI architecture and software implementation collaborator for the earlier rebuild.
 
 Contribution areas include:
 

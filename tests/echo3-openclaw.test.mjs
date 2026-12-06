@@ -242,9 +242,46 @@ test('E5-1 keeps ordinary sessions available and reserves full training for the 
       assert.equal(toolFor(api, 'echo_monitor_session', advisor), null);
       const hook = api._hooks.get('before_prompt_build')[0].handler;
       assert.match(hook({}, advisor).appendSystemContext, /independent mentor/u);
+      assert.match(hook({}, advisor).appendSystemContext, /echo-advisor-library\/INDEX\.md/u);
+      const monitorPrompt = hook({}, { agentId: 'echo-monitor' }).appendSystemContext;
+      assert.match(monitorPrompt, /monitor_reference/u);
+      assert.doesNotMatch(monitorPrompt, /echo-advisor-library|Devils Tower|Harvey|Harness|CC BY|https?:/u);
+      assert.doesNotMatch(hook({}, { agentId: 'main' }).appendSystemContext, /echo-advisor-library/u);
       assert.equal(hook({}, { agentId: 'echo-viewer' }), undefined);
     }
   }
+});
+
+test('Monitor reads either full English reference through its own tool', async () => {
+  const api = makeMockApi();
+  api.pluginConfig.advisorAgentId = 'echo-advisor';
+  register(api);
+  const monitor = toolFor(api, 'echo_monitor_session', monitorCtx());
+  const owner = toolFor(api, 'echo_owner_session', ownerCtx());
+  assert.equal(toolFor(api, 'echo_monitor_session', monitorCtx('A', 'echo-advisor')), null);
+  const denied = await call(owner, { action: 'monitor_reference' });
+  assert.equal(denied.error.code, 'MONITOR_CONTEXT_REQUIRED');
+  for (const [protocol_id, variant] of [['rcp', 'RV'], ['telepathy', 'TELEPATHY']]) {
+    const file = `MONITOR-${variant}.txt`;
+    const response = await call(monitor, { action: 'monitor_reference', protocol_id, language: 'pl' });
+    assert.equal(response.file, file);
+    assert.equal(response.language, 'en');
+    assert.equal(response.text, fs.readFileSync(new URL(`../agents/monitor/${file}`, import.meta.url), 'utf8'));
+    assert.match(response.text, /CONTINUE_PROTOCOL/u);
+    assert.match(response.descriptor_guide, /Ground or surface[\s\S]*Noise or background/u);
+  }
+  const session = await call(owner, createParams({ protocol_id: 'telepathy', protocol_version: '1.1', conductor_mode: 'ai_monitor' }));
+  const status = { action: 'status', session_id: session.session_id };
+  const ref = { ...status, action: 'monitor_reference', protocol_id: 'rcp' };
+  const foreignMonitor = toolFor(api, 'echo_monitor_session', monitorCtx('other-user'));
+  assert.equal((await call(foreignMonitor, ref)).error.code, 'FORBIDDEN_SESSION_OWNER');
+  assert.equal((await call(monitor, status)).monitor_guidance.reference.file, 'MONITOR-TELEPATHY.txt');
+  assert.equal((await call(monitor, ref)).file, 'MONITOR-TELEPATHY.txt');
+  assert.equal((await call(monitor, status)).monitor_guidance, undefined);
+  const resumedMonitor = toolFor(api, 'echo_monitor_session', { ...monitorCtx(), sessionId: 'new-host-context' });
+  assert.equal((await call(resumedMonitor, status)).monitor_guidance.reference.file, 'MONITOR-TELEPATHY.txt');
+  assert.equal((await call(owner, status)).monitor_guidance, undefined);
+  assert.equal(api._runCalls.length, 0);
 });
 
 test('each session tool exposes three lines of OpenClaw prompt guidance for its own role', () => {
@@ -590,7 +627,18 @@ async function driveFullSession({protocol_id,protocol_version,conductor_mode,tas
     st=await call(conductor,{action:'status',session_id:created.session_id});
     if(st.state==='BLIND_COMPLETE') break;
     if(st.checkpoint_pending){
-      if(protocol_id==='telepathy' && st.current_step_id==='telepathy.t8' && st.telepathy_tasking_frozen_count===0){ const fr=await call(conductor,{action:'freeze_t9',session_id:created.session_id,questions:['What is the subject feeling']}); assert.equal(fr.count,1); }
+      const freezesT9 = protocol_id === 'telepathy' && st.current_step_id === 'telepathy.t8' && !st.telepathy_tasking_frozen_count;
+      if (conductor_mode === 'ai_monitor') {
+        assert.match(st.monitor_guidance.decision, freezesT9 ? /Submit the questions through `freeze_t9`/u : /write one concise, neutral follow-up/u);
+      } else {
+        assert.equal(st.monitor_guidance, undefined);
+      }
+      if (freezesT9) {
+        const fr = await call(conductor, { action: 'freeze_t9', session_id: created.session_id, questions: ['What is the subject feeling'] });
+        assert.equal(fr.count, 1);
+        const frozen = await call(conductor, { action: 'status', session_id: created.session_id });
+        assert.equal(frozen.monitor_guidance?.decision, undefined);
+      }
       st=await call(conductor,{action:'continue',session_id:created.session_id});
     } else {
       const r=await call(conductor,{action:'run_next',session_id:created.session_id}); assert.equal(r.status,'ACCEPTED',JSON.stringify(r)); st=r.session;
@@ -614,8 +662,10 @@ async function driveFullSession({protocol_id,protocol_version,conductor_mode,tas
   assert.match(review.viewer.review_prompt, english ? /own perceptual experience/u : /własne doświadczenie percepcyjne/u);
   assert.match(review.viewer.notes_prompt, /NO_CHANGE/u);
   if (conductor_mode === 'ai_monitor') {
-    assert.match(review.monitor.review_prompt, english ? /your own Monitor work/u : /własnej pracy Monitora/u);
-    assert.equal(review.monitor.notes_prompt, review.viewer.notes_prompt);
+    assert.match(review.monitor.review_prompt, /Review your own interventions/u);
+    assert.match(review.monitor.review_prompt, /Respond in the session language/u);
+    assert.match(review.monitor.notes_prompt, /Otherwise report `NO_CHANGE`/u);
+    assert.equal(post.monitor_guidance, undefined);
   } else {
     assert.equal(review.monitor, undefined);
   }

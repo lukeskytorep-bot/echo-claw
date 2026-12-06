@@ -1,0 +1,28 @@
+{
+  "fixture_id": "session-03-archival-rcp-1-4",
+  "fixture_note": "PROVISIONAL FICTIONAL ARCHIVAL SESSION EXPORT (RCP 1.4 vs active frozen RCP 1.5a).",
+  "session_id": "sess-fixture-archival-rcp14-003",
+  "source_system": "ai-rv-harness-archival-export-fixture",
+  "status": "CLOSED",
+  "revealed": true,
+  "archival_import": true,
+  "protocol_id": "rcp",
+  "protocol_version": "1.4",
+  "viewer_agent_id": "echo-viewer",
+  "monitor_mode": "ai_monitor",
+  "monitor_agent_id": "echo-monitor",
+  "model_info": {
+    "viewer_model": "fictional-legacy/model-2025",
+    "monitor_model": "unknown"
+  },
+  "blind_evidence": {
+    "observations": ["Dense green canopy", "Humid air", "Stepped stone blocks"],
+    "interpretations_aol": ["AOL: ancient temple"]
+  },
+  "reveal": {
+    "revealed_at": "2025-09-14T14:20:00Z",
+    "target_code": "FIXTURE-ARCH-003",
+    "target_summary": "Fictional stone terrace in tropical forest"
+  },
+  "limitations": "Recorded under archival RCP 1.4 prior to frozen RCP 1.5a; not directly comparable to active RCP 1.5a runs without noting protocol version difference."
+}

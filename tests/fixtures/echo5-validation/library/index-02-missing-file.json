@@ -1,0 +1,18 @@
+{
+  "fixture_id": "index-02-missing-file",
+  "fixture_note": "PROVISIONAL FICTIONAL SCHEMA FOR TASK 3 VALIDATION ONLY.",
+  "index_version": "0.1-fixture",
+  "entries": [
+    {
+      "entry_id": "lib-missing-001",
+      "title": "Missing Reference Document",
+      "path": "docs/nonexistent_lexicon_chapter.md",
+      "language": "en",
+      "source_version": "1.0-fixture",
+      "origin_class": "reference_material",
+      "page_start": 1,
+      "page_end": 2,
+      "page_count": 2
+    }
+  ]
+}
