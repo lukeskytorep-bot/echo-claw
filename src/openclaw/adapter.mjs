@@ -10,8 +10,9 @@ import { EchoError } from '../errors.mjs';
 import { EchoOpenClawStore } from './integration-store.mjs';
 import { renderViewerPrompt, strictT10SupportVerifier } from './prompt-renderer.mjs';
 import { postRevealGuidance } from './post-reveal-guidance.mjs';
-import { consultationSummary, learnerRole, reviewMessage, reviewTurns } from './post-reveal-training.mjs';
-import { advisorReferences, learningWorkspaces, parseWorkspaceReply, previousLessons, searchAdvisorMemory, workspaceNote } from './learning-workspace.mjs';
+import { completedAdvisorConsultations, consultationSummary, learnerRole, reviewMessage, reviewTurns } from './post-reveal-training.mjs';
+import { advisorReferences, learningWorkspaces, parseWorkspaceReply, previousLessons, searchAdvisorMemory, searchLearningNotes, workspaceNote } from './learning-workspace.mjs';
+import { sessionActivityEntry } from './session-activity.mjs';
 import { strictBlindNeutralityVerifier } from './neutrality-verifier.mjs';
 
 function sha256Json(value) { return crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex'); }
@@ -145,6 +146,28 @@ export class EchoOpenClawAdapter {
     if (!binding.learning_memory) return { ...summary, learning_memory: { status: 'OFF' } };
     const roots = this.#boundWorkspaces(binding);
     const principal = this.store.getBinding(session.session_id).owner_principal_id;
+    if (binding.dialogue_version >= 1) {
+      const notes = reviewTurns(binding, replies, postRevealGuidance(session)).filter(({ noteStage }) => noteStage);
+      const learning = Object.fromEntries(notes.map(turn => {
+        const { name, role, noteStage } = turn;
+        const row = replies.get(name);
+        let receipt;
+        if (!roots[role]) receipt = { status: 'WORKSPACE_UNAVAILABLE' };
+        else if (row?.state !== 'COMPLETE') {
+          receipt = { status: row?.state === 'FAILED' && row.attempt >= 2 ? 'PROPOSAL_FAILED' : 'AWAITING_PROPOSAL' };
+        } else if (!feedback) receipt = { status: 'AWAITING_VERIFICATION' };
+        else {
+          if (save) assertCurrent();
+          receipt = workspaceNote({ role, workspace: roots[role], principal, learner: binding[`${learnerRole(turn)}_agent_id`],
+            session, feedback, reply: row.reply, stage: noteStage, save });
+        }
+        return [name, receipt];
+      }));
+      const retryWrite = notes.some(({ name, role }) => roots[role] && replies.get(name)?.state === 'COMPLETE'
+        && ['PENDING_WRITE', 'WORKSPACE_UNAVAILABLE'].includes(learning[name].status));
+      return { ...summary, learning_memory: learning,
+        ...(retryWrite && summary.status === 'COMPLETE' ? { next_action: 'post_reveal' } : {}) };
+    }
     const authors = [['viewer', 'viewer'], ['advisor', 'advisor']];
     if (binding.monitor_agent_id) authors.push(['monitor', 'monitor']);
     if (binding.workspaces.advisor && replies.has('advisor_monitor_memory_search')) authors.push(['advisor_monitor', 'advisor']);
@@ -203,8 +226,9 @@ export class EchoOpenClawAdapter {
 
     while (true) {
       const replies = this.store.getPostRevealTurns(sessionId);
-      const summary = summarize(replies);
-      if (summary.status === 'COMPLETE') return startOnly ? summary : summarize(replies, true);
+      const extended = binding.dialogue_version >= 1;
+      const summary = summarize(replies, extended && !startOnly);
+      if (summary.status === 'COMPLETE') return startOnly || extended ? summary : summarize(replies, true);
       if (!summary.next_action || Date.now() >= deadline || (startOnly && summary.status !== 'READY')) return summary;
       const turn = reviewTurns(binding, replies, guidance).find(({ name }) => name === summary.next_turn);
       const agentId = binding[`${turn.role}_agent_id`];
@@ -221,11 +245,11 @@ export class EchoOpenClawAdapter {
           if (turn.name === 'advisor_reference_selection' || turn.name === 'advisor_reference_retry') {
             workspaceData.advisor_library = advisorReferences(roots.advisor);
             if (turn.name.endsWith('_retry')) workspaceData.selection_issues = selected?.issues;
-          } else {
+          } else if (turn.learner !== 'monitor') {
             const selection = corrected?.selection ?? selected?.selection ?? selected;
             workspaceData.advisor_library = advisorReferences(roots.advisor, selection ?? []);
           }
-          if (binding.learning_memory && (!turn.workspaceTurn || turn.name.endsWith('_learning_note'))) {
+          if (!extended && binding.learning_memory && (!turn.workspaceTurn || turn.name.endsWith('_learning_note'))) {
             const queryTurn = learnerRole(turn) === 'monitor' ? 'advisor_monitor_memory_search' : 'advisor_memory_search';
             const request = replies.get(queryTurn)?.reply;
             if (request) workspaceData.memory_search = await searchAdvisorMemory({
@@ -239,6 +263,15 @@ export class EchoOpenClawAdapter {
             workspaceData.previous_lessons = previousLessons(roots.monitor, 'monitor', principal, binding.viewer_agent_id, sessionId);
           }
         }
+        if (extended && binding.learning_memory) {
+          const request = replies.get(turn.queryTurn)?.reply;
+          if (request) workspaceData.memory_search = searchLearningNotes({
+            workspace: roots[turn.role], role: turn.role, principal, learner, sessionId, request,
+          });
+          if (turn.role === 'viewer' && summary.learning_memory.viewer_independent_learning_note && !turn.noteStage) {
+            workspaceData.independent_note_receipt = summary.learning_memory.viewer_independent_learning_note;
+          }
+        }
         assertCurrent();
         if (Date.now() >= deadline) return summarize(this.store.getPostRevealTurns(sessionId));
         const message = reviewMessage({ turn, session, feedback, acceptedResults, monitorInterventions, replies, binding, workspaceData });
@@ -247,7 +280,7 @@ export class EchoOpenClawAdapter {
         let launched;
         try {
           launched = await this.api.runtime.subagent.run({
-            sessionKey: `agent:${agentId}:subagent:echo-reveal-${safeId(sessionId)}-${turn.role}`,
+            sessionKey: `agent:${agentId}:subagent:echo-reveal-${safeId(sessionId)}-${turn.role}${extended ? `-${turn.name}` : ''}`,
             message,
             promptMode: 'minimal',
             disableTools: true,
@@ -530,13 +563,25 @@ export class EchoOpenClawAdapter {
     return this.core.getSession(ctx, sessionId);
   }
 
+  #activityLog(ctx, { before_session_id, language }) {
+    const page = this.core.listCompletedSessionActivity(ctx, before_session_id);
+    const entries = page.entries.map(row => {
+      const binding = this.store.getPostRevealTraining(row.session_id);
+      const consultations = row.revealed_at && binding
+        ? completedAdvisorConsultations(binding, this.store.getPostRevealTurns(row.session_id), postRevealGuidance(row))
+        : [];
+      return sessionActivityEntry(row, { fullTraining: Boolean(binding), consultations, language });
+    });
+    return { ...page, entries };
+  }
+
   async perform(ctx, action, params = {}, { assertCurrent = () => {} } = {}) {
     const effect = (fn) => { assertCurrent(); return fn(); };
     if (action === 'training_setup') {
       this.authority.requireRole(ctx, ['human_user']);
       return {
         full_training_available: this.#isSeparateAdvisor(this.config.advisorAgentId),
-        full_training_usage: 'In create, choose full_training. Reveal starts the first reflection. Use post_reveal to collect pending work and continue. Role notes are stored in the workspace by default. Choose learning_memory off for a run without personal note reads or writes.',
+        full_training_usage: 'In create, choose full_training. Reveal starts the first reflection. Use post_reveal to collect pending work and continue. Agents submit their notes to ECHO-CLAW, which validates and saves them in the respective workspace by default. Choose learning_memory off for a run without personal note reads or writes.',
         advisor_agent_id: this.config.advisorAgentId ?? null,
         advisor_setup: 'Add or choose a separate OpenClaw agent, then run openclaw echo-claw setup --advisor-agent <id> --accept-capabilities.',
         monitor_agent_id: this.config.monitorAgentId,
@@ -545,6 +590,7 @@ export class EchoOpenClawAdapter {
       };
     }
     if (action === 'create') return effect(() => this.prepareSession(ctx, params));
+    if (action === 'activity_log') return effect(() => this.#activityLog(ctx, params));
     if (action === 'status') return this.#withConsultation(this.core.getSession(ctx, params.session_id), ctx);
     if (params.session_id) {
       const recoveryWorkflow = this.store.getRecovery(params.session_id);

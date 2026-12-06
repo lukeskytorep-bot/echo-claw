@@ -25,15 +25,22 @@ For more detail on the terminal workflow, see the
 - **Monitor** guides checkpoints and neutral follow-up questions. A human can also lead the session. Setup gives the AI Monitor separate RV and Telepathy references in its workspace.
 - **Advisor** is an optional, separately configured OpenClaw agent with its own workspace and reference library. Ordinary sessions run without an Advisor.
 
-In `full_training`, Reveal starts the Viewer’s independent reflection.
-The AI Monitor adds its own reflection when it led the session. The Advisor
-can select excerpts from its reference library and query OpenClaw’s native
-memory index for prior advice for the current learner. Viewer and Monitor can
-review their own earlier notes in their post-Reveal turns.
-Full training shares the revealed target and sealed session record with the
-participating agents. Each role can propose a lesson for its own OpenClaw
-workspace memory. Choose `learning_memory: off` for full training without
-personal notes. See the [Advisor setup guide](https://github.com/lukeskytorep-bot/echo-claw/blob/main/INSTALL.md#configure-an-advisor-echo-5).
+In `full_training`, Reveal starts the Viewer’s independent reflection and
+offers a chance to submit a note to ECHO-CLAW before any consultation.
+The Viewer and Advisor can exchange up to five replies each. When an AI
+Monitor led the session and requests help in its reflection, the Monitor and
+Advisor have a separate conversation of up to three replies each. Either participant can end its conversation
+early. ECHO-CLAW supplies the remaining reply counts to the agents and
+prompts both participants after closure. It validates and saves the notes
+they submit in their respective OpenClaw workspaces. Participants can
+request a search of their own earlier ECHO-CLAW notes after Reveal.
+Choose `learning_memory: off` to skip personal note reads and writes.
+See the [Advisor setup guide](https://github.com/lukeskytorep-bot/echo-claw/blob/main/INSTALL.md#configure-an-advisor-echo-5).
+
+The session activity journal shows what the Viewer did and when. Ask the
+owner-facing agent for the ECHO-CLAW activity journal. It shows one entry per
+completed session, adds the target after Reveal, and includes completed
+two-way Advisor consultations without their contents.
 
 ## What changed from the original ECHO-CLAW
 

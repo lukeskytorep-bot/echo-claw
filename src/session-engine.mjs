@@ -233,6 +233,17 @@ export class EchoSessionEngine {
     return this.#sessionView(ctx, session);
   }
 
+  listCompletedSessionActivity(ctx, beforeSessionId) {
+    this.authority.requireRole(ctx, ['human_user']);
+    const pageSize = 20;
+    const rows = this.db.listCompletedSessionActivity(ctx.principalId, beforeSessionId ?? null, pageSize + 1);
+    const entries = rows.slice(0, pageSize);
+    return {
+      entries,
+      ...(rows.length > pageSize ? { next_before_session_id: entries.at(-1).session_id } : {}),
+    };
+  }
+
   getBlindTasking(ctx, sessionId) {
     const s = this.getSession(ctx, sessionId);
     this.authority.requireRole(ctx, ['session_core', 'admin', 'human_user', 'ai_monitor', 'echo_viewer']);

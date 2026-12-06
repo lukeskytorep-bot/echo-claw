@@ -54,6 +54,15 @@ The final ECHO-4 gate requires the supported OpenClaw 2026.12.1 Gateway and an a
   and records personal learning notes in the roles’ OpenClaw workspaces.
   The Advisor formulates queries for OpenClaw’s native memory index.
   Results are scoped to the session owner and separate Viewer or Monitor learners.
+- E5-5 extends the post-Reveal Viewer–Advisor dialogue to five replies per
+  participant. A participating Monitor can request a separate Advisor–Monitor
+  consultation of up to three replies per participant. ECHO-CLAW saves
+  the Viewer’s independent note before consultation and stores each
+  dialogue’s closing notes in separate files. Participants can search their
+  own scoped ECHO-CLAW notes during post-Reveal work.
+
+- E5-6 adds the owner’s session activity journal with one factual entry per
+  completed session and later updates for Reveal and Advisor consultations.
 
 Subsequent stages cover optional scheduling, target selection policies,
 shared teaching patterns, Dreaming, and cost and frequency limits.

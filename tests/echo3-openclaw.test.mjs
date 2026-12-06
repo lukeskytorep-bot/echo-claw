@@ -424,7 +424,7 @@ test('E3-FIX-A6 first-run data directory is created before either SQLite databas
   const expected=path.join(os.homedir(),leaf); assert.equal(a.config.dataDir,expected); assert.equal(fs.existsSync(expected),true); assert.equal(a.core.db.path,path.join(expected,'session-core.sqlite')); a.close(); fs.rmSync(expected,{recursive:true,force:true});
 });
 
-test('E3-FIX-A8 integration store migrates schema v1 to v5 and preserves existing bindings',()=>{
+test('E3-FIX-A8 integration store migrates schema v1 to v6 and preserves existing bindings',()=>{
   const dir=tmp(); const dbPath=path.join(dir,'openclaw-integration.sqlite');
   const legacy=new DatabaseSync(dbPath);
   legacy.exec(`
@@ -447,7 +447,7 @@ test('E3-FIX-A8 integration store migrates schema v1 to v5 and preserves existin
   legacy.close();
   const store=new EchoOpenClawStore(dbPath);
   const version=store.db.prepare("SELECT value FROM echo_openclaw_meta WHERE key='schema_version'").get();
-  assert.equal(version.value,'5');
+  assert.equal(version.value,'6');
   assert.equal(store.getBinding('s1').owner_principal_id,'owner-A');
   const cols=store.db.prepare('PRAGMA table_info(viewer_recovery)').all().map((r)=>r.name);
   assert.ok(cols.includes('recovery_context_json'));
@@ -460,7 +460,7 @@ test('E3-FIX-A8 integration store migrates schema v1 to v5 and preserves existin
   store.close(); fs.rmSync(dir,{recursive:true,force:true});
 });
 
-test('E3-FIX-B0 integration store migrates schema v2 to v5 with legacy runtime events left PENDING',()=>{
+test('E3-FIX-B0 integration store migrates schema v2 to v6 with legacy runtime events left PENDING',()=>{
   const dir=tmp(); const dbPath=path.join(dir,'openclaw-integration.sqlite'); const legacy=new DatabaseSync(dbPath);
   legacy.exec(`
     CREATE TABLE echo_openclaw_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -484,7 +484,7 @@ test('E3-FIX-B0 integration store migrates schema v2 to v5 with legacy runtime e
     INSERT INTO runtime_event_dedup VALUES ('evt-old','VIEWER_CONTEXT_LOST','s-old','2026-01-01T00:00:00.000Z');
   `); legacy.close();
   const store=new EchoOpenClawStore(dbPath); const version=store.db.prepare("SELECT value FROM echo_openclaw_meta WHERE key='schema_version'").get();
-  assert.equal(version.value,'5'); const migrated=store.getRuntimeEvent('evt-old'); assert.equal(migrated.status,'PENDING'); assert.equal(migrated.applied_at,null);
+  assert.equal(version.value,'6'); const migrated=store.getRuntimeEvent('evt-old'); assert.equal(migrated.status,'PENDING'); assert.equal(migrated.applied_at,null);
   const recoveryCols=store.db.prepare('PRAGMA table_info(viewer_recovery)').all().map((r)=>r.name); assert.ok(recoveryCols.includes('resume_status')); assert.ok(recoveryCols.includes('planned_session_key'));
   store.close(); fs.rmSync(dir,{recursive:true,force:true});
 });
@@ -687,6 +687,12 @@ test('E3-FIX-E2E all four protocols complete under both conductors and both task
   }
 });
 
+function simulateExistingConsultation(api, sessionId, version = 0) {
+  const db = new DatabaseSync(path.join(api.pluginConfig.dataDir, 'openclaw-integration.sqlite'));
+  try { db.prepare('UPDATE post_reveal_training SET dialogue_version=? WHERE echo_session_id=?').run(version, sessionId); }
+  finally { db.close(); }
+}
+
 test('E5-3 runs isolated reflections and actual two-way consultation after Reveal only', async () => {
   const turnReplies = {
     viewer_reflection: 'Independent Viewer reflection.',
@@ -711,6 +717,7 @@ test('E5-3 runs isolated reflections and actual two-way consultation after Revea
   const session_id = created.session_id;
   assert.ok(session_id, JSON.stringify(created));
   assert.equal(created.training_mode, 'full_training');
+  simulateExistingConsultation(api, session_id);
   const post = { action: 'post_reveal', session_id };
   assert.equal((await call(monitor, post)).error.code, 'TARGET_SEALED');
   await completeBlind(monitor, created, { protocol_id: 'rv-lite-extended', conductor_mode: 'ai_monitor' });
@@ -756,6 +763,7 @@ test('E5-3 retains a pending run across restart, permits one confirmed retry and
   const owner = toolFor(api, 'echo_owner_session', ownerCtx('A'));
   const created = await call(owner, createParams({ mode: 'full_training', consultation_turn_limit: 2 }));
   const session_id = created.session_id;
+  simulateExistingConsultation(api, session_id);
   const post = { action: 'post_reveal', session_id };
   await completeBlind(owner, created, { protocol_id: 'rv-lite-extended', conductor_mode: 'human_user' });
   await call(owner, { action: 'reveal', session_id });
@@ -849,6 +857,7 @@ test('E5-4 reads selected verified excerpts and writes separate native notes aft
     const owner = toolFor(api, 'echo_owner_session', ownerCtx(principal));
     const monitor = toolFor(api, 'echo_monitor_session', monitorCtx(principal));
     const created = await call(owner, createParams({ mode: 'full_training', conductor_mode: 'ai_monitor', ...options }));
+    simulateExistingConsultation(api, created.session_id);
     const first = api._runCalls.length;
     await completeBlind(monitor, created, { protocol_id: 'rv-lite-extended', conductor_mode: 'ai_monitor' });
     const blind = api._runCalls.slice(first);
@@ -941,6 +950,7 @@ test('E5-4 migration preserves completed v4 turns and leaves existing memory dis
   const migrated = new EchoOpenClawStore(file);
   try {
     assert.equal(migrated.getPostRevealTraining('s').learning_memory, 0);
+    assert.equal(migrated.getPostRevealTraining('s').dialogue_version, 0);
     assert.deepEqual(migrated.getPostRevealTraining('s').workspaces, {});
     assert.equal(migrated.getPostRevealTurns('s').get('viewer_reflection').reply, 'original');
   } finally {
@@ -994,4 +1004,216 @@ test('E5-4 Advisor queries the native memory index and receives only verified no
     ...common,
     reply: '{"lesson":"The wooden tower stands behind two low metal fences and a road.","effect":"unknown"}',
   }).status, 'TARGET_REFERENCE_REJECTED');
+});
+
+test('E5-5 bounds each dialogue per role, preserves independent notes, and retrieves only scoped notes after Reveal', async (t) => {
+  const root = tmp();
+  const agents = Object.fromEntries(['main','echo-viewer','echo-monitor','echo-advisor']
+    .map(id => [id, { workspace: path.join(root, id) }]));
+  for (const { workspace } of Object.values(agents)) fs.mkdirSync(workspace);
+  const seen = new Map();
+  let endEarlier = false;
+  let requestMonitor = true;
+  const api = makeMockApi({
+    dataDir: path.join(root, 'echo'),
+    viewerReply(message) {
+      const turn = /^ECHO-CLAW post-Reveal turn: (\w+)/u.exec(message)?.[1];
+      if (!turn) return viewerReplyFor(message);
+      const evidence = JSON.parse(message.split('\n\n').at(-1));
+      seen.set(turn, { evidence, message });
+      if (turn === 'monitor_reflection') {
+        return requestMonitor ? 'CONSULT_MONITOR\nHow can I keep checkpoint questions neutral?' : 'Independent monitoring reflection.';
+      }
+      if (turn.endsWith('_memory_search')) return '["categorical texture"]';
+      if (turn === 'advisor_reference_selection') return '[]';
+      if (turn === 'advisor_feedback' && stateMemory === 'workspace') {
+        assert.match(fs.readdirSync(path.join(agents['echo-viewer'].workspace, 'memory')).join(' '),
+          new RegExp(`${evidence.session_id}-independent\\.md`, 'u'));
+      }
+      if (turn.endsWith('_learning_note')) {
+        return JSON.stringify({ lesson: `Compare categorical texture in ${turn}.`, effect: 'unknown' });
+      }
+      if (endEarlier && ['advisor_feedback', 'advisor_monitor_feedback'].includes(turn)) return 'END_CONSULTATION\nAgreed next steps.';
+      return `Exchange ${turn}.`;
+    },
+  });
+  let stateMemory;
+  api.pluginConfig.advisorAgentId = 'echo-advisor';
+  api.runtime.config = { current: () => ({ agents: { entries: agents } }) };
+  api.runtime.agent = { resolveAgentWorkspaceDir: (config, id) => config.agents.entries[id].workspace };
+  register(api);
+  t.after(async () => {
+    await api._hooks.get('gateway_stop')[0].handler();
+    fs.rmSync(root, { force: true, recursive: true });
+  });
+
+  async function run(principal, memory = 'workspace', previousVersion) {
+    stateMemory = memory;
+    seen.clear();
+    const owner = toolFor(api, 'echo_owner_session', ownerCtx(principal));
+    const monitor = toolFor(api, 'echo_monitor_session', monitorCtx(principal));
+    const first = api._runCalls.length;
+    const created = await call(owner, createParams({ mode: 'full_training', conductor_mode: 'ai_monitor', learning_memory: memory }));
+    if (previousVersion !== undefined) simulateExistingConsultation(api, created.session_id, previousVersion);
+    await completeBlind(monitor, created, { protocol_id: 'rv-lite-extended', conductor_mode: 'ai_monitor' });
+    assert.ok(api._runCalls.slice(first).every(({ message, sessionKey }) =>
+      !/previous_lessons|memory_search|categorical texture|sealed_blind_record/u.test(message) && !sessionKey.includes('echo-reveal-')));
+    const session_id = created.session_id;
+    await call(monitor, { action: 'reveal', session_id });
+    const post = { action: 'post_reveal', session_id };
+    const result = (await call(monitor, post)).session.consultation;
+    assert.equal(result.status, 'COMPLETE');
+    assert.equal(result.next_action, undefined);
+    const count = api._runCalls.length;
+    assert.deepEqual((await call(monitor, post)).session.consultation, result);
+    assert.equal(api._runCalls.length, count);
+    return result;
+  }
+
+  const first = await run('owner-A');
+  const dialogue = first.completed_turns.filter(({ turn }) => seen.get(turn).evidence.dialogue);
+  for (const [partner, respondent, limit] of [['advisor', 'viewer', 5], ['monitor', 'advisor', 3]]) {
+    const exchange = dialogue.filter(({ turn }) => seen.get(turn).evidence.dialogue.partner === partner);
+    assert.equal(exchange.length, limit * 2);
+    for (const [index, { role, turn }] of exchange.entries()) {
+      assert.equal(role, index % 2 === 0 ? partner : respondent);
+      assert.deepEqual(seen.get(turn).evidence.dialogue.remaining,
+        { [partner]: limit - Math.ceil(index / 2), [respondent]: limit - Math.floor(index / 2) });
+      assert.equal(seen.get(turn).evidence.dialogue.messages.length, index);
+    }
+  }
+  const monitorReply = seen.get('advisor_monitor_feedback').evidence;
+  assert.equal(monitorReply.learner_agent_id, 'echo-monitor');
+  assert.match(monitorReply.monitor_reflection, /checkpoint questions/u);
+  assert.deepEqual(monitorReply.dialogue.messages, [{ role: 'monitor', message: 'Exchange monitor_advisor_question.' }]);
+  assert.equal(monitorReply.viewer_reflection, undefined);
+  const advisorDelivery = api._runCalls.find(({ message }) => message.startsWith('ECHO-CLAW post-Reveal turn: advisor_monitor_feedback\n'));
+  assert.match(advisorDelivery.sessionKey, /^agent:echo-advisor:/u);
+  const monitorAdvisorNote = first.learning_memory.advisor_monitor_learning_note;
+  assert.match(fs.readFileSync(path.join(agents['echo-advisor'].workspace, monitorAdvisorNote.file), 'utf8'), /Learner: echo-monitor/u);
+  assert.equal(seen.get('viewer_independent_learning_note').evidence.dialogue, undefined);
+  assert.match(seen.get('viewer_independent_learning_note').message, /ECHO-CLAW validates and writes/u);
+  assert.match(seen.get('viewer_learning_note').message, /What did you learn/u);
+  assert.deepEqual(seen.get('viewer_learning_note').evidence.dialogue.closure, { reason: 'limit_reached' });
+  assert.deepEqual(seen.get('monitor_learning_note').evidence.dialogue.closure, { reason: 'limit_reached' });
+  const receipts = Object.values(first.learning_memory);
+  assert.equal(receipts.length, 5);
+  assert.ok(receipts.every(receipt => receipt.status === 'SAVED'));
+  assert.equal(new Set(receipts.map(receipt => receipt.file)).size, 5);
+
+  endEarlier = true;
+  await run('owner-A');
+  assert.equal(seen.has('viewer_reply'), false);
+  assert.deepEqual(seen.get('viewer_learning_note').evidence.dialogue.closure, { reason: 'participant_ended', by: 'advisor' });
+  assert.deepEqual(seen.get('monitor_learning_note').evidence.dialogue.closure, { reason: 'participant_ended', by: 'advisor' });
+  assert.match(seen.get('viewer_learning_note').message, /The advisor ended this consultation/u);
+  assert.match(seen.get('monitor_learning_note').message, /The advisor ended this consultation/u);
+  const viewerMatches = seen.get('advisor_feedback').evidence.memory_search.matches;
+  const monitorMatches = seen.get('advisor_monitor_feedback').evidence.memory_search.matches;
+  assert.equal(viewerMatches.length, 1);
+  assert.doesNotMatch(viewerMatches[0].note, /advisor_monitor_learning_note/u);
+  assert.equal(monitorMatches.length, 1);
+  assert.match(monitorMatches[0].note, /advisor_monitor_learning_note/u);
+  assert.equal(seen.get('viewer_learning_note').evidence.dialogue.messages.at(-1).message, 'Agreed next steps.');
+  await run('owner-B');
+  assert.deepEqual(seen.get('advisor_feedback').evidence.memory_search, { status: 'SEARCHED', matches: [] });
+  const off = await run('owner-A', 'off');
+  assert.deepEqual(off.learning_memory, { status: 'OFF' });
+  assert.ok([...seen.keys()].every(name => !/_memory_search$|_learning_note$/u.test(name)));
+  assert.match(seen.get('advisor_closure_viewer').message, /The advisor ended this consultation/u);
+  assert.match(seen.get('monitor_closure_monitor').message, /The advisor ended this consultation/u);
+  const previous = await run('owner-A', 'off', 1);
+  assert.ok(previous.completed_turns.some(({ role, turn }) => role === 'viewer' && turn === 'viewer_monitor_reply'));
+  assert.ok(!seen.has('advisor_monitor_feedback'));
+  requestMonitor = false;
+  const noConsultation = await run('owner-A');
+  assert.ok(noConsultation.completed_turns.some(({ turn }) => turn === 'monitor_reflection'));
+  assert.ok(!seen.has('advisor_monitor_feedback'));
+  assert.ok(!seen.has('advisor_monitor_learning_note'));
+  assert.equal(noConsultation.learning_memory.monitor_learning_note.status, 'SAVED');
+  assert.match(noConsultation.learning_memory.monitor_learning_note.file, /-independent\.md$/u);
+});
+
+test('E5-6 activity journal projects one owner-only entry per completed session and adds later facts', async (t) => {
+  const dataDir = tmp();
+  const api = makeMockApi({
+    dataDir,
+    viewerReply(message) {
+      const turn = /^ECHO-CLAW post-Reveal turn: (\w+)/u.exec(message)?.[1];
+      if (!turn) return viewerReplyFor(message);
+      if (turn === 'monitor_reflection') return 'CONSULT_MONITOR\nPrivate reflection about checkpoint neutrality.';
+      if (['viewer_reply', 'advisor_monitor_feedback'].includes(turn)) return 'END_CONSULTATION\nPrivate dialogue that should stay out of the journal.';
+      return 'Private post-Reveal response.';
+    },
+  });
+  api.pluginConfig.advisorAgentId = 'echo-advisor';
+  register(api);
+  t.after(async () => {
+    await api._hooks.get('gateway_stop')[0].handler();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const owner = toolFor(api, 'echo_owner_session', ownerCtx('journal-owner'));
+  const otherOwner = toolFor(api, 'echo_owner_session', ownerCtx('other-owner'));
+  const monitor = toolFor(api, 'echo_monitor_session', monitorCtx('journal-owner'));
+  const params = { action: 'activity_log' };
+  const blindArgs = { protocol_id: 'rv-lite-extended', conductor_mode: 'human_user' };
+  const coachArgs = { ...blindArgs, conductor_mode: 'ai_monitor' };
+  assert.ok(!monitor.parameters.properties.action.enum.includes(params.action));
+  assert.equal((await call(monitor, params)).error.code, 'FORBIDDEN');
+
+  const ordinary = await call(owner, createParams());
+  assert.deepEqual(await call(owner, params), { entries: [] });
+  await completeBlind(owner, ordinary, blindArgs);
+  const blind = (await call(owner, params)).entries[0];
+  assert.equal(blind.session_id, ordinary.session_id);
+  assert.equal(blind.mode, 'manual');
+  assert.match(blind.completed_at, /^\d{4}-\d{2}-\d{2}T/u);
+  assert.match(blind.entry, /Sesja zwykła RV Lite Extended 1\.1\.0\. Prowadził człowiek\./u);
+  assert.equal(blind.target, undefined);
+  const feedback = await call(owner, { action: 'reveal', session_id: ordinary.session_id });
+  const ordinaryEntry = (await call(owner, { ...params, language: 'en' })).entries[0];
+  assert.equal(ordinaryEntry.target, feedback.title?.trim().replace(/\s+/gu, ' ') || feedback.target_id);
+  assert.equal(ordinaryEntry.advisor_consultations, undefined);
+  assert.match(ordinaryEntry.entry, /Standard session RV Lite Extended/u);
+  assert.equal(ordinaryEntry.completed_at, blind.completed_at);
+  assert.ok(!Object.hasOwn(ordinaryEntry, 'content'));
+
+  const training = await call(owner, createParams({ ...coachArgs, mode: 'full_training', learning_memory: 'off' }));
+  await completeBlind(monitor, training, coachArgs);
+  await call(monitor, { action: 'reveal', session_id: training.session_id });
+  const before = (await call(owner, params)).entries.find(e => e.session_id === training.session_id);
+  assert.equal(before.mode, 'full_training');
+  assert.match(before.entry, /Prowadził Monitor AI/u);
+  assert.equal(before.advisor_consultations, undefined);
+  const after = await call(monitor, { action: 'post_reveal', session_id: training.session_id });
+  assert.equal(after.session.consultation.status, 'COMPLETE');
+  await call(monitor, { action: 'close', session_id: training.session_id });
+
+  const otherSession = await call(otherOwner, createParams());
+  await completeBlind(otherOwner, otherSession, blindArgs);
+  const beforeRead = api._runCalls.length;
+  const journal = await call(owner, params);
+  assert.deepEqual(await call(owner, params), journal);
+  assert.equal(api._runCalls.length, beforeRead);
+  assert.equal(journal.entries.length, 2);
+  assert.deepEqual(journal.entries.find(e => e.session_id === training.session_id).advisor_consultations, ['viewer', 'monitor']);
+  assert.doesNotMatch(JSON.stringify(journal), /Private reflection|Private dialogue|Private post-Reveal/u);
+  assert.deepEqual((await call(otherOwner, params)).entries.map(e => e.session_id), [otherSession.session_id]);
+  assert.deepEqual(await call(owner, { ...params, before_session_id: otherSession.session_id }), { entries: [] });
+
+  const db = new DatabaseSync(path.join(dataDir, 'session-core.sqlite'));
+  try {
+    const row = { ...db.prepare('SELECT * FROM sessions WHERE session_id=?').get(ordinary.session_id) };
+    const columns = Object.keys(row);
+    const insert = db.prepare(`INSERT INTO sessions(${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`);
+    for (let n = 0; n < 20; n += 1) {
+      insert.run(...Object.values({ ...row, session_id: `journal-historical-${n}` }));
+    }
+  } finally { db.close(); }
+  const first = await call(owner, params);
+  const next = await call(owner, { ...params, before_session_id: first.next_before_session_id });
+  assert.equal(first.entries.length, 20);
+  assert.equal(next.entries.length, 2);
+  assert.equal(next.next_before_session_id, undefined);
+  assert.equal(new Set([...first.entries, ...next.entries].map(e => e.session_id)).size, 22);
 });

@@ -240,6 +240,11 @@ export class EchoDatabase {
     } else if (Number(row.value) !== SCHEMA_VERSION) {
       throw new EchoError('SCHEMA_VERSION_MISMATCH', `expected ${SCHEMA_VERSION}, found ${row.value}`);
     }
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_sessions_owner_completion
+        ON sessions(owner_principal_id, blind_completed_at DESC, session_id DESC)
+        WHERE blind_completed_at IS NOT NULL;
+    `);
   }
 
   transaction(fn) {
@@ -334,6 +339,24 @@ export class EchoDatabase {
     const row = this.db.prepare('SELECT * FROM sessions WHERE session_id=?').get(sessionId);
     if (!row) return null;
     return { ...row, checkpoint_pending: Boolean(row.checkpoint_pending) };
+  }
+
+  listCompletedSessionActivity(ownerPrincipalId, beforeSessionId, limit) {
+    return this.db.prepare(`
+      SELECT s.session_id, s.mode, s.protocol_id, s.protocol_version, s.conductor_mode,
+        s.language, s.blind_completed_at AS completed_at, r.revealed_at,
+        json_extract(r.reveal_payload_json, '$.title') AS revealed_title,
+        r.target_id AS revealed_target_id
+      FROM sessions s
+      LEFT JOIN reveals r ON r.session_id = s.session_id
+      WHERE s.owner_principal_id = ? AND s.blind_completed_at IS NOT NULL
+        AND (? IS NULL OR (s.blind_completed_at, s.session_id) < (
+          SELECT blind_completed_at, session_id FROM sessions
+          WHERE owner_principal_id = s.owner_principal_id AND session_id = ?
+        ))
+      ORDER BY s.blind_completed_at DESC, s.session_id DESC
+      LIMIT ?
+    `).all(ownerPrincipalId, beforeSessionId, beforeSessionId, limit);
   }
 
   updateSession(sessionId, patch) {

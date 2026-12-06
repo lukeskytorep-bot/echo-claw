@@ -24,7 +24,7 @@ export class EchoOpenClawStore {
     `);
     const schemaRow = this.db.prepare("SELECT value FROM echo_openclaw_meta WHERE key='schema_version'").get();
     const existingVersion = schemaRow ? Number(schemaRow.value) : 0;
-    if (!Number.isInteger(existingVersion) || existingVersion < 0 || existingVersion > 5) {
+    if (!Number.isInteger(existingVersion) || existingVersion < 0 || existingVersion > 6) {
       throw new EchoError('OPENCLAW_STORE_SCHEMA_UNSUPPORTED', `unsupported OpenClaw integration store schema version: ${schemaRow?.value ?? 'unknown'}`);
     }
     this.db.exec(`
@@ -77,7 +77,8 @@ export class EchoOpenClawStore {
         monitor_agent_id TEXT,
         dialogue_turn_limit INTEGER NOT NULL CHECK (dialogue_turn_limit IN (2,5)),
         learning_memory INTEGER NOT NULL DEFAULT 0,
-        workspaces_json TEXT NOT NULL DEFAULT '{}'
+        workspaces_json TEXT NOT NULL DEFAULT '{}',
+        dialogue_version INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS post_reveal_turns (
         echo_session_id TEXT NOT NULL REFERENCES post_reveal_training(echo_session_id),
@@ -109,10 +110,11 @@ export class EchoOpenClawStore {
     const trainingColumns = new Set(this.db.prepare('PRAGMA table_info(post_reveal_training)').all().map(row => row.name));
     if (!trainingColumns.has('learning_memory')) this.db.exec('ALTER TABLE post_reveal_training ADD COLUMN learning_memory INTEGER NOT NULL DEFAULT 0');
     if (!trainingColumns.has('workspaces_json')) this.db.exec("ALTER TABLE post_reveal_training ADD COLUMN workspaces_json TEXT NOT NULL DEFAULT '{}'");
+    if (!trainingColumns.has('dialogue_version')) this.db.exec('ALTER TABLE post_reveal_training ADD COLUMN dialogue_version INTEGER NOT NULL DEFAULT 0');
     if (existingVersion === 0) {
-      this.db.prepare("INSERT INTO echo_openclaw_meta(key,value) VALUES ('schema_version','5')").run();
-    } else if (existingVersion < 5) {
-      this.db.prepare("UPDATE echo_openclaw_meta SET value='5' WHERE key='schema_version'").run();
+      this.db.prepare("INSERT INTO echo_openclaw_meta(key,value) VALUES ('schema_version','6')").run();
+    } else if (existingVersion < 6) {
+      this.db.prepare("UPDATE echo_openclaw_meta SET value='6' WHERE key='schema_version'").run();
     }
   }
 
@@ -125,7 +127,7 @@ export class EchoOpenClawStore {
   }
 
   bindPostRevealTraining(sessionId, viewer, advisor, monitor, turnLimit, learningMemory, workspaces) {
-    this.db.prepare('INSERT INTO post_reveal_training VALUES (?,?,?,?,?,?,?)')
+    this.db.prepare('INSERT INTO post_reveal_training (echo_session_id,viewer_agent_id,advisor_agent_id,monitor_agent_id,dialogue_turn_limit,learning_memory,workspaces_json,dialogue_version) VALUES (?,?,?,?,?,?,?,2)')
       .run(sessionId, viewer, advisor, monitor, turnLimit, Number(learningMemory), JSON.stringify(workspaces));
   }
 

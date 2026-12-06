@@ -120,22 +120,52 @@ function memoryPrefix(role, principal, learner) {
   return `echo-${role}-${hash(JSON.stringify([principal, learner])).slice(0, 32)}-`;
 }
 
-export function previousLessons(workspace, role, principal, learner, sessionId) {
+function scopedNotes(workspace, role, principal, learner, sessionId) {
   if (!workspace) return [];
   const dir = path.join(workspace, 'memory');
   const prefix = memoryPrefix(role, principal, learner);
   try {
-    const recent = fs.readdirSync(openDirectory(dir), { withFileTypes: true })
+    return fs.readdirSync(openDirectory(dir), { withFileTypes: true })
       .filter(entry => entry.isFile() && entry.name.startsWith(prefix)
-        && /^[a-f0-9-]{36}\.md$/u.test(entry.name.slice(prefix.length))
-        && entry.name !== `${prefix}${sessionId}.md`)
+        && /^[a-f0-9-]{36}(?:-(?:independent|advisor-discussion|monitor-discussion))?\.md$/u.test(entry.name.slice(prefix.length))
+        && !entry.name.slice(prefix.length).startsWith(sessionId))
       .flatMap(({ name }) => {
         try { return [{ name, modified: fs.lstatSync(path.join(dir, name)).mtimeMs }]; } catch { return []; }
-      }).sort((a, b) => b.modified - a.modified || a.name.localeCompare(b.name)).slice(0, 4);
-    return recent.flatMap(({ name }) => {
-      try { return [readBounded(dir, name, 8000).toString('utf8')]; } catch { return []; }
-    });
+      }).sort((a, b) => b.modified - a.modified || a.name.localeCompare(b.name))
+      .map(({ name }) => ({
+        file: `memory/${name}`,
+        read: () => readBounded(dir, name, 8000).toString('utf8'),
+      }));
   } catch { return []; }
+}
+
+export function previousLessons(workspace, role, principal, learner, sessionId) {
+  return scopedNotes(workspace, role, principal, learner, sessionId).slice(0, 4)
+    .flatMap(({ read }) => { try { return [read()]; } catch { return []; } });
+}
+
+const searchWords = (value) => value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [];
+
+export function searchLearningNotes({ workspace, role, principal, learner, sessionId, request }) {
+  const phrases = parseWorkspaceReply(request);
+  if (!Array.isArray(phrases) || phrases.length > 3
+      || phrases.some(phrase => typeof phrase !== 'string' || !phrase.trim() || phrase.length > 240)) {
+    return { status: 'INVALID_QUERY' };
+  }
+  if (!phrases.length) return { status: 'SKIPPED', matches: [] };
+  if (!workspace) return { status: 'UNAVAILABLE' };
+  const queries = phrases.map(phrase => [...new Set(searchWords(phrase))]);
+  const matches = scopedNotes(workspace, role, principal, learner, sessionId).slice(0, 256)
+    .flatMap(({ file, read }) => {
+      try {
+        const note = read();
+        const words = new Set(searchWords(note.split('\n\n').at(-1)));
+        const score = Math.max(...queries.map(query => query.filter(word => words.has(word)).length));
+        return score > 0 ? [{ file, note: note.slice(0, 1800), score }] : [];
+      } catch { return []; }
+    }).sort((a, b) => b.score - a.score).slice(0, 8)
+    .map(({ file, note }) => ({ file, note }));
+  return { status: 'SEARCHED', matches };
 }
 
 async function openNativeMemorySearch(params) {
@@ -190,7 +220,7 @@ function containsQuotedDescription(lesson, description) {
   return false;
 }
 
-export function workspaceNote({ workspace, role, principal, learner, session, feedback, reply, save = false }) {
+export function workspaceNote({ workspace, role, principal, learner, session, feedback, reply, stage, save = false }) {
   if (reply === 'NO_CHANGE') return { status: 'NO_CHANGE' };
   const proposal = parseWorkspaceReply(reply);
   const lesson = typeof proposal?.lesson === 'string' ? proposal.lesson.trim() : '';
@@ -201,9 +231,9 @@ export function workspaceNote({ workspace, role, principal, learner, session, fe
   if (references.some((id) => ` ${normalized(lesson)} `.includes(` ${normalized(id)} `))) return { status: 'TARGET_REFERENCE_REJECTED' };
   if (typeof feedback.content === 'string' && containsQuotedDescription(lesson, feedback.content)) return { status: 'TARGET_REFERENCE_REJECTED' };
   if (!workspace) return { status: 'WORKSPACE_UNAVAILABLE' };
-  const file = `${memoryPrefix(role, principal, learner)}${session.session_id}.md`;
+  const file = `${memoryPrefix(role, principal, learner)}${session.session_id}${stage ? `-${stage}` : ''}.md`;
   const dir = path.join(workspace, 'memory');
-  const body = `# ECHO-CLAW ${role} learning note\n\n- Learner: ${learner}\n- Session: ${session.session_id}\n- Protocol: ${session.protocol_id} ${session.protocol_version}\n- Reported effect: ${effect}\n- Effect evidence: model self-report, unverified\n\n${lesson}\n`;
+  const body = `# ECHO-CLAW ${role} learning note\n\n- Learner: ${learner}\n- Session: ${session.session_id}\n- Protocol: ${session.protocol_id} ${session.protocol_version}\n${stage ? `- Note stage: ${stage}\n` : ''}- Reported effect: ${effect}\n- Effect evidence: model self-report, unverified\n\n${lesson}\n`;
   try {
     openDirectory(workspace);
     if (save) openDirectory(dir, true);

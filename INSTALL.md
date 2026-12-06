@@ -72,44 +72,64 @@ configuration. Provider connectivity needs a separate live test. The owner
 agent can relay setup guidance in chat when asked about full training.
 For full training, ask the owner agent to create a session in
 `full_training` mode. Reveal starts the Viewer’s independent reflection.
-Use `post_reveal` to collect the pending turn and continue. If an AI Monitor
-led the session, it adds its own reflection before the Advisor consults the
-Viewer. An optional Viewer follow-up and a Monitor exchange fit within the
-default five dialogue turns. The Viewer can end its own exchange while a
-Monitor request stays active. Set `consultation_turn_limit` to two for the
-initial Advisor/Viewer exchange only. Full training shares the revealed
-target and sealed session record with the participating OpenClaw agents.
+Use `post_reveal` to collect the pending turn and continue. ECHO-CLAW
+offers the Viewer a separate note prompt before either consultation. If an
+AI Monitor led the session, it also produces an independent reflection.
+
+The Viewer and Advisor can exchange up to five replies each by default
+(`consultation_turn_limit: 2` allows two each). A participating AI Monitor can
+request a separate dialogue with the Advisor by starting its reflection
+with `CONSULT_MONITOR`. Each can give up to three replies. Prompts show
+the remaining counts privately. Either participant can use
+`END_CONSULTATION` to finish early. After closure both get the reason and,
+when workspace memory is enabled and available, a prompt to submit a note
+to ECHO-CLAW. Reflection, search and note prompts sit outside the reply
+budgets. Full training shares the revealed target and sealed session record
+with the participating OpenClaw agents during post-Reveal review.
 
 A confirmed failed turn can be tried once more. An unconfirmed launch is
 reported as `LAUNCH_UNCONFIRMED`. The RV session can close independently, and
 `post_reveal` can still resume pending consultation work for that session.
 
+### Session activity journal
+
+Ask the owner-facing agent to show the ECHO-CLAW activity journal. The
+`echo_owner_session` tool uses `action: "activity_log"` and returns the most
+recent 20 completed sessions owned by the requester. For earlier entries,
+pass the returned `next_before_session_id` as `before_session_id`.
+
+The journal reads the existing session records. Each entry uses the time
+the blind phase completed, shown in UTC, and includes the session mode,
+protocol and conductor. The revealed target and completed two-way Advisor
+consultations appear as those facts become available. Entries contain no
+reflections, scores, transcript excerpts or learning notes. The action
+works for past sessions with a stored completion timestamp and requires no
+extra model run to generate entries.
+
 ### Learning notes
 
-Full training uses each role’s OpenClaw workspace by default. After the
-dialogue each participating role can propose a generalized note or return
-`NO_CHANGE`. ECHO stores verified notes under `memory/` in that role’s own
-workspace. Each note records the learner, session and protocol. A reported
-effect is a model self-report until independently verified. ECHO rejects
-exact target identifiers and copied passages from the target description.
-Viewer and Monitor can review their own earlier notes during reflection and
-discussion after Reveal.
+Full training uses each role’s OpenClaw workspace by default. Agents submit
+a generalized lesson to ECHO-CLAW or return `NO_CHANGE`. ECHO-CLAW validates
+and saves a Markdown file under `memory/` in their respective workspaces.
+A note records its learner, session, protocol and stage. The Viewer’s
+independent note and notes from the Advisor and Monitor conversations have
+separate files. A reported effect is a model self-report pending independent
+verification. ECHO-CLAW rejects exact target identifiers and copied
+passages. Post-Reveal notes stay outside the blind prompts.
 
-The Advisor writes its own search queries for the relevant learner. ECHO
-runs those queries against OpenClaw’s active memory index and checks the
-returned paths against the current owner and learner before reading matching
-notes from the Advisor’s workspace. Viewer and Monitor consultations use
-separate learner IDs. The Advisor receives the search outcome, including an
-explicit status when the native index is unavailable.
-Ordinary sessions still return review and note prompts. Set
-`learning_memory` to `off` when creating a full-training session to skip
-personal note reads and writes for that session.
+For new full-training sessions, each participant can submit search phrases
+to ECHO-CLAW before their first reply in each dialogue. Results are scoped
+to the role, session owner and learner. ECHO-CLAW matches words in up to
+256 recent ECHO-CLAW notes in `memory/` and excludes the current session.
+OpenClaw can index the Markdown files according to the host configuration.
+Existing full-training sessions keep the dialogue version recorded at creation.
 
-`consultation.learning_memory` reports the outcome for each role.
-`SAVED` means ECHO verified the file contents, and `NO_CHANGE` means
-the role proposed no update. Workspace errors are reported separately
-from completion of the dialogue. OpenClaw can index the Markdown files in
-its native workspace memory according to the host configuration.
+Set `learning_memory: off` to skip personal note reads and writes.
+`consultation.learning_memory` reports the outcome for each note.
+`SAVED` confirms the file contents and `NO_CHANGE` confirms that the
+agent proposed no update. File write outcomes are reported separately
+from completion of the dialogue. Ordinary sessions still return
+review and note prompts.
 
 ### Advisor reference library
 

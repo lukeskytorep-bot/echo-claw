@@ -1,13 +1,10 @@
+import { extendedReviewTurns, requestsMonitor } from './post-reveal-dialogue.mjs';
 import { parseWorkspaceReply } from './learning-workspace.mjs';
 
 const advisorNotes = 'Review your teaching notes after this consultation. Keep one transferable lesson or revise an earlier observation. Mark hypotheses and omit target names, codes and identifying details. Use NO_CHANGE if there is no useful update.';
 
-function requestsMonitor(reply) {
-  return /^CONSULT_MONITOR(?:\r?\n|$)/u.test(reply ?? '');
-}
-
 export function learnerRole(turn) {
-  return turn.role === 'monitor' || turn.name.startsWith('advisor_monitor_') ? 'monitor' : 'viewer';
+  return turn.learner ?? (turn.role === 'monitor' || turn.name.startsWith('advisor_monitor_') ? 'monitor' : 'viewer');
 }
 
 function memorySearchTurn(name) {
@@ -16,16 +13,8 @@ function memorySearchTurn(name) {
   };
 }
 
-export function reviewTurns(binding, replies, guidance) {
-  const turns = [{ name: 'viewer_reflection', role: 'viewer', instruction: guidance.viewer.review_prompt }];
-  if (binding.monitor_agent_id) {
-    turns.push({
-      name: 'monitor_reflection',
-      role: 'monitor',
-      instruction: guidance.monitor.review_prompt + '\nBegin with CONSULT_MONITOR on its own line only if you would like the Advisor to discuss a specific intervention with you. '
-        + guidance.monitor.notes_prompt,
-    });
-  }
+function advisorPreparation(binding, replies) {
+  const turns = [];
   if (binding.workspaces?.advisor) {
     turns.push({
       name: 'advisor_reference_selection', role: 'advisor', workspaceTurn: true,
@@ -39,6 +28,23 @@ export function reviewTurns(binding, replies, guidance) {
       instruction: 'Correct the selection using the index and the reported issues. Return up to three {"file":"filename","line":1} entries as a JSON array, or []. This is the final selection.',
     });
   }
+  return turns;
+}
+
+export function reviewTurns(binding, replies, guidance) {
+  const preparation = advisorPreparation(binding, replies);
+  if (binding.dialogue_version >= 1) return extendedReviewTurns(binding, replies, guidance, preparation);
+
+  const turns = [{ name: 'viewer_reflection', role: 'viewer', instruction: guidance.viewer.review_prompt }];
+  if (binding.monitor_agent_id) {
+    turns.push({
+      name: 'monitor_reflection',
+      role: 'monitor',
+      instruction: guidance.monitor.review_prompt + '\nBegin with CONSULT_MONITOR on its own line only if you would like the Advisor to discuss a specific intervention with you. '
+        + guidance.monitor.notes_prompt,
+    });
+  }
+  turns.push(...preparation);
   if (binding.learning_memory && binding.workspaces?.advisor && (!replies.has('advisor_feedback') || replies.has('advisor_memory_search'))) {
     turns.push(memorySearchTurn('advisor_memory_search'));
   }
@@ -109,8 +115,10 @@ export function reviewMessage({ turn, session, feedback, acceptedResults, monito
       reveal: feedback,
       sealed_blind_record: acceptedResults.map(({ step_id, cycle_index, result_text }) => ({ step_id, cycle_index, result_text })),
     } : {}),
-    ...(turn.role === 'monitor' || turn.name === 'advisor_monitor_feedback' ? { monitor_interventions: monitorInterventions } : {}),
-    ...handoff[turn.name],
+    ...(turn.role === 'monitor' || turn.name === 'advisor_monitor_feedback'
+      || (!turn.workspaceTurn && turn.context?.dialogue?.partner === 'monitor') ? { monitor_interventions: monitorInterventions } : {}),
+    ...(!turn.context ? handoff[turn.name] : {}),
+    ...turn.context,
     ...workspaceData,
   };
   return [
@@ -120,6 +128,25 @@ export function reviewMessage({ turn, session, feedback, acceptedResults, monito
     `Write in ${session.language === 'pl' ? 'Polish' : 'English'}, in at most 400 words and 4,000 characters. If asked about notes, suggest the text or NO_CHANGE. Report a save only when a real write has been confirmed.`,
     JSON.stringify(evidence),
   ].join('\n\n');
+}
+
+export function completedAdvisorConsultations(binding, replies, guidance) {
+  const turns = reviewTurns(binding, replies, guidance);
+  const completed = name => replies.get(name)?.state === 'COMPLETE';
+
+  if (!binding.dialogue_version) {
+    const finished = names => turns.filter(({ name }) => names.includes(name)).every(({ name }) => completed(name));
+    return [
+      ...(completed('viewer_reply') && finished(['advisor_feedback', 'advisor_viewer_reply']) ? ['viewer'] : []),
+      ...(completed('advisor_monitor_feedback') && completed('monitor_reply') ? ['monitor'] : []),
+    ];
+  }
+  return ['viewer', 'monitor'].filter(learner => {
+    const exchange = turns.filter(turn => !turn.workspaceTurn && turn.learner === learner
+      && turn.context?.dialogue && completed(turn.name));
+    const closed = turns.some(turn => turn.learner === learner && turn.context?.dialogue?.closure);
+    return closed && exchange.some(({ role }) => role === 'advisor') && exchange.some(({ role }) => role === learner);
+  });
 }
 
 export function consultationSummary(binding, replies, guidance) {
@@ -141,7 +168,7 @@ export function consultationSummary(binding, replies, guidance) {
     ...(status === 'READY' || status === 'RETRY_AVAILABLE' || status === 'RUNNING' ? { next_action: 'post_reveal' } : {}),
     completed_turns: turns.filter(({ name, workspaceTurn }) => !workspaceTurn && replies.get(name)?.state === 'COMPLETE')
       .map(({ name, role }) => ({ turn: name, role, run_id: replies.get(name).run_id, reply: replies.get(name).reply })),
-    ...(status === 'COMPLETE' ? { notes_guidance: {
+    ...(status === 'COMPLETE' && !binding.dialogue_version ? { notes_guidance: {
       viewer: guidance.viewer.notes_prompt,
       ...(guidance.monitor ? { monitor: guidance.monitor.notes_prompt } : {}),
       advisor: advisorNotes,
