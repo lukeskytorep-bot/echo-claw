@@ -70,8 +70,21 @@ Setup and doctor report the role models and Advisor configuration in
 `training`. Doctor checks whether OpenClaw reports missing provider
 configuration. Provider connectivity needs a separate live test. The owner
 agent can relay setup guidance in chat when asked about full training.
-E5-1 configures roles. Full training with automatic post-Reveal consultation
-requires the later ECHO-5 workflow.
+For full training, ask the owner agent to create a session in
+`full_training` mode. After the normal Reveal, `post_reveal` starts the
+independent Viewer reflection and, when an AI Monitor led the session, its
+reflection. The Advisor then consults the Viewer. An optional follow-up and
+a Monitor exchange fit within the default five dialogue turns. Set
+`consultation_turn_limit` to two for the initial Advisor/Viewer exchange only.
+Full training shares the revealed target and sealed session record with the
+participating OpenClaw agents.
+
+If the consultation is still running, call `post_reveal` again to collect it.
+A confirmed failed turn can be tried once more. An unconfirmed launch is
+reported as `LAUNCH_UNCONFIRMED` to avoid starting a duplicate. The RV session
+can close independently. Review notes are suggested in the role prompts.
+Automatic reference lookup and confirmed writes to personal memory are
+outside this stage.
 
 ### Advisor reference library
 

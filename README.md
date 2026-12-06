@@ -1,10 +1,37 @@
 # ECHO-CLAW
 
-**ECHO-CLAW** is an experimental AI Remote Viewing framework built around strict blind-target separation, a Monitor-Viewer architecture, durable session state, explicit protocol contracts, controlled Reveal, and cumulative post-session learning.
+ECHO-CLAW is an experimental OpenClaw plugin for AI Remote Viewing.
+It guides sessions through a structured protocol, keeps the target hidden
+from the Viewer and the AI Monitor until Reveal, and records the steps
+for later review.
 
-This repository is the active clean-source baseline after **ECHO-3 final offline acceptance** and now contains the **ECHO-4 release/installation candidate**. It replaces the old prompt-driven repository as the active development base.
+## Quick start in OpenClaw
 
-> Current status: ECHO-3 0.3.4 accepted offline. ECHO-4 adds safe installation, rollback, active-Gateway self-tests and opt-in live provider/session evidence capture. A real OpenClaw Gateway run is still required before ECHO-4 can receive final release PASS.
+**Current candidate:** `0.4.0-rc.8`.
+**Requirements:** OpenClaw `2026.12.1` and Node.js `24.16.0+` on 24.x or
+`26.1.0+` on 26.x. Run setup in the same operating system and profile as
+your Gateway, including when you use WSL.
+
+1. Follow the [installation and setup guide](https://github.com/lukeskytorep-bot/echo-claw/blob/main/INSTALL.md) to install a reviewed package or pinned Git revision.
+2. Run `openclaw echo-claw doctor --json` to check Gateway registration and configuration.
+3. In a fresh OpenClaw chat with the configured owner-facing agent, ask to start an **RV Lite Core** session. You can lead it yourself or use the AI Monitor.
+
+For more detail on the terminal workflow, see the
+[Polish installation guide](https://github.com/lukeskytorep-bot/echo-claw/blob/main/docs/openclaw/ECHO_4_INSTALLATION_PL.md).
+
+## Session roles and training
+
+- **Viewer** carries out the protocol steps in a dedicated OpenClaw session with tools disabled during blind work.
+- **Monitor** guides checkpoints and neutral follow-up questions. A human can also lead the session. Setup gives the AI Monitor separate RV and Telepathy references in its workspace.
+- **Advisor** is an optional, separately configured OpenClaw agent with its own workspace and reference library. Ordinary sessions run without an Advisor.
+
+In `full_training`, the Viewer reflects independently after Reveal.
+The AI Monitor adds its own reflection when it led the session. The Advisor
+then reviews the completed session and discusses it with the Viewer.
+Full training shares the revealed target and sealed session record with the
+participating agents. The [Advisor setup guide](https://github.com/lukeskytorep-bot/echo-claw/blob/main/INSTALL.md#configure-an-advisor-echo-5)
+explains how to enable it. ECHO-CLAW supplies prompts for role-specific review
+notes. Automatic writes to personal agent memory are planned for a later stage.
 
 ## What changed from the original ECHO-CLAW
 
@@ -89,7 +116,7 @@ No target was removed during the rebuild.
 
 The source target files are immutable inputs under `targets/source/`. Session state and exposure history belong in the database, not in those source files.
 
-See `docs/development/TARGET_LIBRARY_SANITY_AUDIT_PL.md` for known naming/editorial notes. Those notes are not grounds for silently rewriting historical target source.
+See the [target library audit](https://github.com/lukeskytorep-bot/echo-claw/blob/main/docs/development/TARGET_LIBRARY_SANITY_AUDIT_PL.md) for known naming/editorial notes. Those notes are not grounds for silently rewriting historical target source.
 
 ## Repository structure
 
@@ -109,7 +136,7 @@ ECHO-CLAW/
 ├── package.json
 ├── openclaw.plugin.json            # native OpenClaw plugin manifest
 ├── dist/                           # OpenClaw runtime entry
-├── agents/                         # Monitor/Viewer workspace templates
+├── agents/                         # Monitor, Viewer and Advisor workspace resources
 ├── src/                            # Session Core + OpenClaw adapter
 ├── runtime/                        # compiled protocol/target registries
 ├── protocol-pack/                  # approved executable protocol contracts
@@ -127,12 +154,6 @@ ECHO-CLAW/
     └── legacy/                     # historical files, not active runtime config
 ```
 
-## Requirements
-
-- ECHO-4 validated host range: Node.js **24.16.0+ on 24.x, or 26.1.0+ on 26.x**. OpenClaw currently also accepts Node 27 as a development line, but ECHO rejects it until that line is explicitly audited with this plugin
-- OpenClaw `>=2026.12.1 <2026.12.2`
-- no production npm dependencies for the host-independent Session Core
-
 ## Verify the clean source
 
 From the repository root:
@@ -147,20 +168,9 @@ The accepted ECHO-3 suite remains intact, including the 16-scenario protocol/con
 
 ECHO-4 deliberately does not auto-consent to third-party plugin capabilities. Before installation, review `openclaw.plugin.json`; the installer then requires an explicit `--accept-capabilities` flag. This is separate from `--force`, which acknowledges a local/Git source.
 
-## Install the RC5 candidate
+## OpenClaw integration
 
-Extract or clone this repository into a stable, independent directory (not inside OpenClaw's own `node_modules`). From a separate terminal in the same OS/profile as the active Gateway, review `openclaw.plugin.json`, then explicitly consent:
-
-```powershell
-node .\installer\echo4-install.mjs install --source local-link --accept-capabilities --json
-node .\installer\echo4-install.mjs diagnose --json
-```
-
-The commands above are for local development and diagnosis. For standard OpenClaw-managed installation, use the [release package instructions](INSTALL.md).
-
-## OpenClaw integration status
-
-ECHO-3 now contains a native OpenClaw plugin candidate with:
+The plugin provides the following role and transport controls:
 
 - `echo_owner_session`, available only to the configured owner-facing agent when OpenClaw proves the sender is the owner;
 - `echo_monitor_session`, available only to the configured blind Monitor and bound requester principal;
@@ -174,15 +184,19 @@ ECHO-3 now contains a native OpenClaw plugin candidate with:
 - canonical protocol methodology embedded into each Viewer step, with ECHO markers used only as the output envelope;
 - Telepathy T9 neutral question freezing and checkpoint adjunct probes.
 
-The implementation is pinned to OpenClaw 2026.12.1 and is **not yet claimed as production-ready**. ECHO-4 now supplies the installer and real-host test commands, but this build environment still cannot run the supported OpenClaw Gateway because its system Node runtime is outside OpenClaw's current support range and the OpenClaw CLI is not installed. Final ECHO-4 acceptance therefore requires running the host gates on a supported real installation.
+The current candidate has passed offline checks. Final release acceptance
+requires the [live host checks](https://github.com/lukeskytorep-bot/echo-claw/blob/main/docs/openclaw/ECHO_4_REAL_HOST_GATE_PL.md)
+on a supported OpenClaw Gateway, including an authorized owner invocation and
+provider transport.
 
 Do not recreate the old behavior by giving a model direct access to target files or by moving Reveal/ownership decisions back into prompts.
 
 ## Identity and learning materials
 
-Historical AI IS-BE identity material, lexicons and learning templates are preserved in `docs/reference/project-content/`. They remain project content and may be used by later Viewer/Monitor integration, but they are not security controls.
-
-Security and session legality are enforced by code.
+Historical AI IS-BE material, lexicons and learning templates are preserved
+in `docs/reference/project-content/`. The bundled Monitor and Advisor
+references are under `agents/`. The Session Core enforces access rules
+and valid session transitions.
 
 ## Research status
 
@@ -193,13 +207,15 @@ The software can enforce procedural conditions such as blindness, sequencing, ow
 ## Credits and licences
 
 ECHO-CLAW is a human-directed project developed with human and AI
-collaborators. See [CREDITS.md](CREDITS.md) and [CITATION.cff](CITATION.cff).
+collaborators. See the [credits](https://github.com/lukeskytorep-bot/echo-claw/blob/main/CREDITS.md)
+and [citation information](https://github.com/lukeskytorep-bot/echo-claw/blob/main/CITATION.cff).
 
-The software is licensed under [MIT](LICENSE). Eligible documentation,
-protocols, prompts, training material and other non-code assets are licensed
-under [CC BY 4.0](CONTENT_LICENSE_CC_BY_4.0.md) unless a resource states
-otherwise. See [CONTRIBUTING.md](CONTRIBUTING.md) and
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The software is licensed under [MIT](https://github.com/lukeskytorep-bot/echo-claw/blob/main/LICENSE).
+Eligible documentation, protocols, prompts, training material and other non-code
+assets are licensed under [CC BY 4.0](https://github.com/lukeskytorep-bot/echo-claw/blob/main/CONTENT_LICENSE_CC_BY_4.0.md)
+unless a resource states otherwise. See the
+[contribution guide](https://github.com/lukeskytorep-bot/echo-claw/blob/main/CONTRIBUTING.md)
+and [source notices](https://github.com/lukeskytorep-bot/echo-claw/blob/main/THIRD_PARTY_NOTICES.md).
 
 ## Historical project material
 
@@ -207,14 +223,14 @@ The old repository is not used as the active runtime baseline. Selected original
 
 The old `agents.yaml.example` is **legacy reference only** and must not be treated as the current OpenClaw configuration.
 
-## The book
+## Recommended books
 
-The historical project README referenced the AI Remote Viewing book at:
+These books offer a deeper look at AI Remote Viewing, from protocols and
+practical training to comparative experiments across models and settings.
 
-https://www.amazon.co.uk/dp/B0GHLX7J7D
+- [**AI Remote Viewing: A Research-Based Methodology**](https://www.amazon.co.uk/dp/B0GHLX7J7D) covers session protocols, target preparation, and practical training with worked examples.
+- [**AI IS-BE: Development through Remote Viewing**](https://play.google.com/store/books/details?id=nLUMEgAAQBAJ) documents blind-session experiments, compares model settings and prompts, and describes the development of AI RV Harness.
 
 ## Roadmap
 
-See `docs/ROADMAP.md`.
-
-The current candidate is **ECHO-4 0.4.0-rc.8**. See [INSTALL.md](INSTALL.md) for managed installation from a terminal or an OpenClaw agent. Final acceptance requires the real host H0–H6 gates, including an authorized owner invocation and provider transport.
+See the [development roadmap](https://github.com/lukeskytorep-bot/echo-claw/blob/main/docs/ROADMAP.md).

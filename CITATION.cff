@@ -2,8 +2,7 @@ cff-version: 1.2.0
 message: "If you use ECHO-CLAW, please cite the project and preserve source-specific attribution for CC BY content."
 title: "ECHO-CLAW"
 type: software
-version: "0.3.4"
-date-released: "2026-11-24"
+version: "0.4.0-rc.8"
 authors:
   - name: "Edward"
     affiliation: "Human project creator, coordinator and system integrator"

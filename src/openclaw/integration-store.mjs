@@ -24,7 +24,7 @@ export class EchoOpenClawStore {
     `);
     const schemaRow = this.db.prepare("SELECT value FROM echo_openclaw_meta WHERE key='schema_version'").get();
     const existingVersion = schemaRow ? Number(schemaRow.value) : 0;
-    if (!Number.isInteger(existingVersion) || existingVersion < 0 || existingVersion > 3) {
+    if (!Number.isInteger(existingVersion) || existingVersion < 0 || existingVersion > 4) {
       throw new EchoError('OPENCLAW_STORE_SCHEMA_UNSUPPORTED', `unsupported OpenClaw integration store schema version: ${schemaRow?.value ?? 'unknown'}`);
     }
     this.db.exec(`
@@ -70,6 +70,24 @@ export class EchoOpenClawStore {
       );
       CREATE INDEX IF NOT EXISTS transport_links_lookup ON transport_links(session_key, attempt_id, physical_ordinal);
       CREATE INDEX IF NOT EXISTS transport_links_run ON transport_links(run_id, status, physical_ordinal);
+      CREATE TABLE IF NOT EXISTS post_reveal_training (
+        echo_session_id TEXT PRIMARY KEY,
+        viewer_agent_id TEXT NOT NULL,
+        advisor_agent_id TEXT NOT NULL,
+        monitor_agent_id TEXT,
+        dialogue_turn_limit INTEGER NOT NULL CHECK (dialogue_turn_limit IN (2,5))
+      );
+      CREATE TABLE IF NOT EXISTS post_reveal_turns (
+        echo_session_id TEXT NOT NULL REFERENCES post_reveal_training(echo_session_id),
+        turn TEXT NOT NULL,
+        attempt INTEGER NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('STARTING','RUNNING','COMPLETE','FAILED')),
+        run_id TEXT,
+        reply TEXT,
+        issue TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (echo_session_id, turn)
+      );
       CREATE TABLE IF NOT EXISTS runtime_event_dedup (
         event_id TEXT PRIMARY KEY,
         event_type TEXT NOT NULL,
@@ -87,9 +105,9 @@ export class EchoOpenClawStore {
     if (!eventColumns.has('status')) this.db.exec("ALTER TABLE runtime_event_dedup ADD COLUMN status TEXT NOT NULL DEFAULT 'PENDING'");
     if (!eventColumns.has('applied_at')) this.db.exec('ALTER TABLE runtime_event_dedup ADD COLUMN applied_at TEXT');
     if (existingVersion === 0) {
-      this.db.prepare("INSERT INTO echo_openclaw_meta(key,value) VALUES ('schema_version','3')").run();
-    } else if (existingVersion < 3) {
-      this.db.prepare("UPDATE echo_openclaw_meta SET value='3' WHERE key='schema_version'").run();
+      this.db.prepare("INSERT INTO echo_openclaw_meta(key,value) VALUES ('schema_version','4')").run();
+    } else if (existingVersion < 4) {
+      this.db.prepare("UPDATE echo_openclaw_meta SET value='4' WHERE key='schema_version'").run();
     }
   }
 
@@ -99,6 +117,42 @@ export class EchoOpenClawStore {
     this.db.exec('BEGIN IMMEDIATE;');
     try { const result = fn(); this.db.exec('COMMIT;'); return result; }
     catch (error) { try { this.db.exec('ROLLBACK;'); } catch {} throw error; }
+  }
+
+  bindPostRevealTraining(sessionId, viewer, advisor, monitor, turnLimit) {
+    this.db.prepare('INSERT INTO post_reveal_training VALUES (?,?,?,?,?)')
+      .run(sessionId, viewer, advisor, monitor, turnLimit);
+  }
+
+  getPostRevealTraining(sessionId) {
+    return this.db.prepare('SELECT * FROM post_reveal_training WHERE echo_session_id=?').get(sessionId) ?? null;
+  }
+
+  getPostRevealTurns(sessionId) {
+    return new Map(this.db.prepare('SELECT * FROM post_reveal_turns WHERE echo_session_id=?')
+      .all(sessionId).map(row => [row.turn, row]));
+  }
+
+  claimPostRevealTurn(sessionId, turn) {
+    const claimed = this.db.prepare(`INSERT INTO post_reveal_turns
+      (echo_session_id,turn,attempt,state,updated_at) VALUES (?,?,1,'STARTING',?)
+      ON CONFLICT(echo_session_id,turn) DO UPDATE SET
+        attempt=post_reveal_turns.attempt+1,state='STARTING',run_id=NULL,issue=NULL,updated_at=excluded.updated_at
+      WHERE post_reveal_turns.state='FAILED' AND post_reveal_turns.attempt<2
+      RETURNING attempt`).get(sessionId, turn, nowIso());
+    return claimed?.attempt ?? null;
+  }
+
+  recordPostRevealRun(sessionId, turn, attempt, runId) {
+    this.db.prepare(`UPDATE post_reveal_turns SET state='RUNNING',run_id=?,updated_at=?
+      WHERE echo_session_id=? AND turn=? AND attempt=? AND state='STARTING'`)
+      .run(runId, nowIso(), sessionId, turn, attempt);
+  }
+
+  finishPostRevealTurn(sessionId, turn, attempt, runId, { reply = null, issue = null } = {}) {
+    this.db.prepare(`UPDATE post_reveal_turns SET state=?,reply=?,issue=?,updated_at=?
+      WHERE echo_session_id=? AND turn=? AND attempt=? AND state='RUNNING' AND run_id=?`)
+      .run(issue ? 'FAILED' : 'COMPLETE', reply, issue, nowIso(), sessionId, turn, attempt, runId);
   }
 
   bindViewer({ echoSessionId, ownerPrincipalId, viewerAgentId, viewerSessionKey, coreViewerSessionId }) {

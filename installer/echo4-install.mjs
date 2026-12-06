@@ -350,10 +350,10 @@ function roleSummary({ command, advisorAgentId, monitorWorkspace, viewerWorkspac
   const hint = roles.advisor.model && roles.advisor.model === roles.viewer.model
     ? 'Advisor and Viewer report the same model. Credential independence is unverified. Prefer a different model when sharing a key.'
     : 'Prefer a different Advisor model when sharing the Viewer key; the same model is supported with separate access.';
-  return { roles, inventoryError, advisorStatus, advisorLibrary, fullTrainingAvailable: false, providerConnectivity: 'NOT_TESTED',
+  return { roles, inventoryError, advisorStatus, advisorLibrary, fullTrainingAvailable: advisorStatus === 'ADVISOR_CONFIGURED' && advisorLibrary.status === 'FILES_VERIFIED', providerConnectivity: 'NOT_TESTED',
     advisorSetup: advisorSetupHint, advisorModelHint: hint,
     monitorSetup: 'Monitor inherits the OpenClaw default unless a model is set for its agent. Change it in the native agent configuration.',
-    nextStage: 'Post-Reveal training workflow pending.',
+    nextStage: 'Choose full_training to run the post-Reveal consultation with the configured Advisor.',
   };
 }
 

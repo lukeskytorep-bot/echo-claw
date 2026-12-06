@@ -220,7 +220,7 @@ test('owner-facing prompt fallback still stops simulation when identity hides th
   assert.equal(hook.handler({}, { agentId: 'unrelated' }), undefined);
 });
 
-test('E5-1 keeps ordinary sessions available and reserves full training for the later workflow', async () => {
+test('E5-1 keeps ordinary sessions available and requires a separate Advisor for full training', async () => {
   for (const advisorAgentId of [undefined, 'echo-advisor']) {
     const api = makeMockApi();
     if (advisorAgentId) api.pluginConfig.advisorAgentId = advisorAgentId;
@@ -229,10 +229,11 @@ test('E5-1 keeps ordinary sessions available and reserves full training for the 
     const monitor = toolFor(api, 'echo_monitor_session', monitorCtx('A'));
     const setup = await call(owner, { action: 'training_setup' });
     assert.equal(setup.advisor_agent_id, advisorAgentId ?? null);
-    assert.equal(setup.full_training_available, false);
+    assert.equal(setup.full_training_available, Boolean(advisorAgentId));
     assert.equal((await call(monitor, { action: 'training_setup' })).error.code, 'FORBIDDEN');
-    const blocked = await call(owner, createParams({ mode: 'full_training' }));
-    assert.equal(blocked.error.code, advisorAgentId ? 'FULL_TRAINING_NOT_AVAILABLE' : 'ADVISOR_REQUIRED');
+    const training = await call(owner, createParams({ mode: 'full_training' }));
+    if (advisorAgentId) assert.equal(training.consultation.status, 'AWAITING_REVEAL');
+    else assert.equal(training.error.code, 'ADVISOR_REQUIRED');
     assert.equal(api._runCalls.length, 0);
     const session = await call(owner, createParams());
     assert.ok(session.session_id);
@@ -422,7 +423,7 @@ test('E3-FIX-A6 first-run data directory is created before either SQLite databas
   const expected=path.join(os.homedir(),leaf); assert.equal(a.config.dataDir,expected); assert.equal(fs.existsSync(expected),true); assert.equal(a.core.db.path,path.join(expected,'session-core.sqlite')); a.close(); fs.rmSync(expected,{recursive:true,force:true});
 });
 
-test('E3-FIX-A8 integration store migrates schema v1 to v3 and preserves existing bindings',()=>{
+test('E3-FIX-A8 integration store migrates schema v1 to v4 and preserves existing bindings',()=>{
   const dir=tmp(); const dbPath=path.join(dir,'openclaw-integration.sqlite');
   const legacy=new DatabaseSync(dbPath);
   legacy.exec(`
@@ -445,7 +446,7 @@ test('E3-FIX-A8 integration store migrates schema v1 to v3 and preserves existin
   legacy.close();
   const store=new EchoOpenClawStore(dbPath);
   const version=store.db.prepare("SELECT value FROM echo_openclaw_meta WHERE key='schema_version'").get();
-  assert.equal(version.value,'3');
+  assert.equal(version.value,'4');
   assert.equal(store.getBinding('s1').owner_principal_id,'owner-A');
   const cols=store.db.prepare('PRAGMA table_info(viewer_recovery)').all().map((r)=>r.name);
   assert.ok(cols.includes('recovery_context_json'));
@@ -458,7 +459,7 @@ test('E3-FIX-A8 integration store migrates schema v1 to v3 and preserves existin
   store.close(); fs.rmSync(dir,{recursive:true,force:true});
 });
 
-test('E3-FIX-B0 integration store migrates schema v2 to v3 with legacy runtime events left PENDING',()=>{
+test('E3-FIX-B0 integration store migrates schema v2 to v4 with legacy runtime events left PENDING',()=>{
   const dir=tmp(); const dbPath=path.join(dir,'openclaw-integration.sqlite'); const legacy=new DatabaseSync(dbPath);
   legacy.exec(`
     CREATE TABLE echo_openclaw_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -482,7 +483,7 @@ test('E3-FIX-B0 integration store migrates schema v2 to v3 with legacy runtime e
     INSERT INTO runtime_event_dedup VALUES ('evt-old','VIEWER_CONTEXT_LOST','s-old','2026-01-01T00:00:00.000Z');
   `); legacy.close();
   const store=new EchoOpenClawStore(dbPath); const version=store.db.prepare("SELECT value FROM echo_openclaw_meta WHERE key='schema_version'").get();
-  assert.equal(version.value,'3'); const migrated=store.getRuntimeEvent('evt-old'); assert.equal(migrated.status,'PENDING'); assert.equal(migrated.applied_at,null);
+  assert.equal(version.value,'4'); const migrated=store.getRuntimeEvent('evt-old'); assert.equal(migrated.status,'PENDING'); assert.equal(migrated.applied_at,null);
   const recoveryCols=store.db.prepare('PRAGMA table_info(viewer_recovery)').all().map((r)=>r.name); assert.ok(recoveryCols.includes('resume_status')); assert.ok(recoveryCols.includes('planned_session_key'));
   store.close(); fs.rmSync(dir,{recursive:true,force:true});
 });
@@ -617,9 +618,7 @@ test('E3-FIX-A7b RV Lite Prompt 4 excludes the Reveal boundary section in both P
   }
 });
 
-async function driveFullSession({protocol_id,protocol_version,conductor_mode,tasking_mode}) {
-  const api=makeMockApi(); register(api); const owner=toolFor(api,'echo_owner_session',ownerCtx('A')); const monitor=toolFor(api,'echo_monitor_session',monitorCtx('A'));
-  const created=await call(owner,createParams({protocol_id,protocol_version,conductor_mode,tasking_mode,language:tasking_mode==='no_code'?'en':'pl'})); const conductor=conductor_mode==='ai_monitor'?monitor:owner;
+async function completeBlind(conductor, created, { protocol_id, conductor_mode }) {
   let st=await call(conductor,{action:'start',session_id:created.session_id});
   let guard=0;
   while(st.state!=='BLIND_COMPLETE'){
@@ -644,6 +643,12 @@ async function driveFullSession({protocol_id,protocol_version,conductor_mode,tas
       const r=await call(conductor,{action:'run_next',session_id:created.session_id}); assert.equal(r.status,'ACCEPTED',JSON.stringify(r)); st=r.session;
     }
   }
+}
+
+async function driveFullSession({protocol_id,protocol_version,conductor_mode,tasking_mode}) {
+  const api=makeMockApi(); register(api); const owner=toolFor(api,'echo_owner_session',ownerCtx('A')); const monitor=toolFor(api,'echo_monitor_session',monitorCtx('A'));
+  const created=await call(owner,createParams({protocol_id,protocol_version,conductor_mode,tasking_mode,language:tasking_mode==='no_code'?'en':'pl'})); const conductor=conductor_mode==='ai_monitor'?monitor:owner;
+  await completeBlind(conductor, created, { protocol_id, conductor_mode });
   const request = { action: 'post_reveal', session_id: created.session_id };
   const sealed = await call(conductor, request);
   assert.equal(sealed.error.code, 'TARGET_SEALED');
@@ -679,4 +684,125 @@ test('E3-FIX-E2E all four protocols complete under both conductors and both task
   for(const [protocol_id,protocol_version] of protocols) for(const conductor_mode of ['human_user','ai_monitor']) for(const tasking_mode of ['neutral_code','no_code']) {
     await t.test(`${protocol_id} / ${conductor_mode} / ${tasking_mode}`,()=>driveFullSession({protocol_id,protocol_version,conductor_mode,tasking_mode}));
   }
+});
+
+test('E5-3 runs isolated reflections and actual two-way consultation after Reveal only', async () => {
+  const turnReplies = {
+    viewer_reflection: 'Independent Viewer reflection.',
+    monitor_reflection: 'CONSULT_MONITOR\nWhat about my checkpoint question?',
+    advisor_feedback: 'Advisor opening feedback.',
+    viewer_reply: 'ASK_ADVISOR\nHow should I handle the texture?',
+    advisor_viewer_reply: 'Try describing texture before interpreting it.',
+    advisor_monitor_feedback: 'Ask for one observable detail.',
+    monitor_reply: 'I can ask about one detail next time.',
+  };
+  const api = makeMockApi({
+    viewerReply(message) {
+      const turn = /^ECHO-CLAW post-Reveal turn: (\w+)/u.exec(message)?.[1];
+      return turn ? turnReplies[turn] : viewerReplyFor(message);
+    },
+  });
+  api.pluginConfig.advisorAgentId = 'echo-advisor';
+  register(api);
+  const owner = toolFor(api, 'echo_owner_session', ownerCtx('A'));
+  const monitor = toolFor(api, 'echo_monitor_session', monitorCtx('A'));
+  const created = await call(owner, createParams({ mode: 'full_training', conductor_mode: 'ai_monitor' }));
+  const session_id = created.session_id;
+  assert.ok(session_id, JSON.stringify(created));
+  assert.equal(created.training_mode, 'full_training');
+  const post = { action: 'post_reveal', session_id };
+  assert.equal((await call(monitor, post)).error.code, 'TARGET_SEALED');
+  await completeBlind(monitor, created, { protocol_id: 'rv-lite-extended', conductor_mode: 'ai_monitor' });
+  assert.equal((await call(monitor, post)).error.code, 'TARGET_SEALED');
+  assert.ok(api._runCalls.every(({ sessionKey, message }) => !sessionKey.includes('echo-reveal-') && !message.includes('sealed_blind_record')));
+  const reveal = await call(monitor, { action: 'reveal', session_id });
+  assert.ok(reveal.reveal_operation_id);
+  assert.equal((await call(owner, post)).error.code, 'WRONG_CONDUCTOR');
+  const alien = toolFor(api, 'echo_owner_session', ownerCtx('B'));
+  assert.equal((await call(alien, post)).error.code, 'FORBIDDEN_SESSION_OWNER');
+  const blindRuns = api._runCalls.length;
+  const result = await call(monitor, post);
+  const consultation = result.session.consultation;
+  assert.equal(consultation.status, 'COMPLETE');
+  assert.deepEqual(consultation.completed_turns.map(({ turn }) => turn), Object.keys(turnReplies));
+  const runs = api._runCalls.slice(blindRuns);
+  const roles = ['viewer', 'monitor', 'advisor', 'viewer', 'advisor', 'advisor', 'monitor'];
+  for (const [i, role] of roles.entries()) {
+    assert.equal(runs[i].sessionKey, `agent:echo-${role}:subagent:echo-reveal-${session_id}-${role}`);
+    assert.equal(runs[i].disableTools, true);
+    assert.equal(runs[i].deliver, false);
+    assert.equal(runs[i].promptMode, 'minimal');
+  }
+  assert.doesNotMatch(runs[1].message, /Independent Viewer reflection/u);
+  assert.match(runs[2].message, /Independent Viewer reflection/u);
+  assert.match(runs[3].message, /Advisor opening feedback/u);
+  assert.match(runs[4].message, /How should I handle the texture/u);
+  assert.match(runs[5].message, /What about my checkpoint question/u);
+  assert.match(runs[6].message, /Ask for one observable detail/u);
+  assert.match(consultation.notes_guidance.advisor, /NO_CHANGE/u);
+  assert.equal((await call(monitor, { action: 'close', session_id })).state, 'CLOSED');
+  assert.deepEqual((await call(monitor, post)).session.consultation, consultation);
+  assert.equal(api._runCalls.length, blindRuns + 7);
+});
+
+test('E5-3 retains a pending run across restart, permits one confirmed retry and closes RV independently', async () => {
+  const dataDir = tmp();
+  const api = makeMockApi({ dataDir });
+  api.pluginConfig.advisorAgentId = 'echo-advisor';
+  register(api);
+  const owner = toolFor(api, 'echo_owner_session', ownerCtx('A'));
+  const created = await call(owner, createParams({ mode: 'full_training', consultation_turn_limit: 2 }));
+  const session_id = created.session_id;
+  const post = { action: 'post_reveal', session_id };
+  await completeBlind(owner, created, { protocol_id: 'rv-lite-extended', conductor_mode: 'human_user' });
+  await call(owner, { action: 'reveal', session_id });
+  const wait = api.runtime.subagent.waitForRun;
+  api.runtime.subagent.waitForRun = async () => ({ status: 'error', retryableTransportError: true });
+  const pending = (await call(owner, post)).session.consultation;
+  assert.equal(pending.status, 'RUNNING');
+  assert.equal(pending.next_turn, 'viewer_reflection');
+  assert.equal((await call(owner, { action: 'close', session_id })).state, 'CLOSED');
+  api.runtime.subagent.waitForRun = wait;
+  await api._hooks.get('gateway_stop')[0].handler();
+
+  const reopened = makeMockApi({
+    dataDir,
+    viewerReply: (message) => message.includes('advisor_feedback') && !message.includes('viewer_reply') ? 'Advisor comment.' : 'Viewer response.',
+  });
+  reopened.pluginConfig.advisorAgentId = 'echo-advisor';
+  reopened._runs.set(pending.run_id, { status: 'ok', terminalReply: { text: 'Recovered independent reflection.' } });
+  register(reopened);
+  const reopenedOwner = toolFor(reopened, 'echo_owner_session', ownerCtx('A'));
+  const waitReopened = reopened.runtime.subagent.waitForRun;
+  reopened.runtime.subagent.waitForRun = ({ runId }) => runId === 'run-1'
+    ? Promise.resolve({ status: 'error', endedAt: Date.now() }) : waitReopened({ runId });
+  const failed = (await call(reopenedOwner, post)).session.consultation;
+  assert.equal(failed.status, 'RETRY_AVAILABLE');
+  assert.equal(failed.next_turn, 'advisor_feedback');
+  assert.equal(reopened._runCalls.length, 1);
+  assert.match(reopened._runCalls[0].message, /Recovered independent reflection/u);
+  const completed = (await call(reopenedOwner, post)).session.consultation;
+  assert.equal(completed.status, 'COMPLETE');
+  assert.equal(completed.completed_turns[0].run_id, pending.run_id);
+  assert.equal(reopened._runCalls.length, 3);
+  assert.equal((await call(reopenedOwner, { action: 'status', session_id })).state, 'CLOSED');
+  await reopened._hooks.get('gateway_stop')[0].handler();
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('E5-3 never redispatches a consultation launch with unknown admission', async () => {
+  const api = makeMockApi();
+  api.pluginConfig.advisorAgentId = 'echo-advisor';
+  register(api);
+  const owner = toolFor(api, 'echo_owner_session', ownerCtx('A'));
+  const created = await call(owner, createParams({ mode: 'full_training' }));
+  const session_id = created.session_id;
+  await completeBlind(owner, created, { protocol_id: 'rv-lite-extended', conductor_mode: 'human_user' });
+  await call(owner, { action: 'reveal', session_id });
+  let admitted = 0;
+  api.runtime.subagent.run = async () => { admitted += 1; throw new Error('lost acknowledgement'); };
+  const post = { action: 'post_reveal', session_id };
+  assert.equal((await call(owner, post)).session.consultation.status, 'LAUNCH_UNCONFIRMED');
+  assert.equal((await call(owner, post)).session.consultation.status, 'LAUNCH_UNCONFIRMED');
+  assert.equal(admitted, 1);
 });

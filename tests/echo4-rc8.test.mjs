@@ -171,11 +171,12 @@ test('E5-2 provisions the bound Advisor library, repairs missing files and prese
   assert.equal(install.training.roles.monitor.model, 'other/monitor');
   assert.equal(install.training.roles.viewer.model, 'openai/test-model');
   assert.match(install.training.advisorModelHint, /Credential independence is unverified/u);
-  assert.equal(install.training.fullTrainingAvailable, false);
+  assert.equal(install.training.fullTrainingAvailable, true);
   assert.match(fs.readFileSync(advisorFile, 'utf8'), /independent mentor/u);
   const diag = doctor(opts);
   assert.equal(diag.status, 'READY');
   assert.equal(diag.training.advisorStatus, 'ADVISOR_AUTH_REQUIRED');
+  assert.equal(diag.training.fullTrainingAvailable, false);
   assert.deepEqual(diag.training.roles.advisor.missingProviders, ['openai']);
   assert.equal(install.training.advisorLibrary.status, 'FILES_VERIFIED');
   assert.equal(install.training.advisorLibrary.fileCount, 15);
@@ -189,7 +190,7 @@ test('E5-2 provisions the bound Advisor library, repairs missing files and prese
   const restricted = state();
   restricted.config.tools = { fs: { workspaceOnly: true } };
   fs.writeFileSync(stateFile, JSON.stringify(restricted));
-  assert.equal(diag.training.advisorLibrary.workspace, fs.realpathSync(advisorWorkspace));
+  assert.equal(diag.training.advisorLibrary.workspace, fs.realpathSync.native(advisorWorkspace));
   const personal = path.join(library, 'my-exercises.md');
   fs.writeFileSync(personal, 'Personal exercises');
   fs.rmSync(index);

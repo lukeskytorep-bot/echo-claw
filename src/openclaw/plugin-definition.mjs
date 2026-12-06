@@ -22,6 +22,7 @@ const TOOL_PARAMETERS = {
     conductor_mode: { type: 'string', enum: ['human_user','ai_monitor'] },
     tasking_mode: { type: 'string', enum: ['neutral_code','no_code'] },
     mode: { type: 'string', enum: ['manual','training','automation','full_training'] },
+    consultation_turn_limit: { type: 'integer', enum: [2, 5], description: 'Full training dialogue turn limit after independent reflections. Defaults to five, including optional Monitor consultation.' },
     language: { type: 'string', enum: ['pl','en'] },
     human_blindness: { type: 'string', enum: ['BLIND','USER_KNOWN','PARTIALLY_KNOWN'] },
     viewer_blindness: { type: 'string', enum: ['BLIND','KNOWN_TARGET_TRAINING'] },
@@ -45,7 +46,7 @@ const monitorParameters = {
 
 const sessionGuidance = (toolName) => [
   `For Remote Viewing (RV), RCP, RV Lite, or Telepathy, use ${toolName}.`,
-  'Follow the state returned by the tool. After a successful Reveal, call post_reveal before close to obtain the review and note prompts. If the tool is unavailable, stop and report the blocker; never simulate an RV step from memory.',
+  'Follow the state returned by the tool. After a successful Reveal, call post_reveal before close to obtain the review and note prompts. For full training, follow consultation.next_action to collect a pending turn or resume the dialogue. If still running, tell the user and collect on a later interaction. If the tool is unavailable, stop and report the blocker; never simulate an RV step from memory.',
   'For operator diagnostics, use openclaw echo-claw doctor.' + (toolName === 'echo_owner_session'
     ? ' For ECHO setup or full training, call training_setup and relay its current guidance to the owner.'
     : ''),
@@ -180,6 +181,7 @@ export function createEchoPluginDefinition() {
       if (api.registrationMode && api.registrationMode !== 'full') return;
       const a = getAdapter(api);
       api.on('before_prompt_build', (_event, ctx) => {
+        if (ctx.sessionKey?.startsWith(`agent:${ctx.agentId}:subagent:echo-reveal-`)) return;
         if (ctx.agentId === (api.pluginConfig?.viewerAgentId ?? 'echo-viewer')) return;
         const isOwnerAgent = ctx.agentId === (api.pluginConfig?.ownerAgentId ?? 'main');
         const isMonitorAgent = ctx.agentId === (api.pluginConfig?.monitorAgentId ?? 'echo-monitor');
