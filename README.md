@@ -25,13 +25,15 @@ For more detail on the terminal workflow, see the
 - **Monitor** guides checkpoints and neutral follow-up questions. A human can also lead the session. Setup gives the AI Monitor separate RV and Telepathy references in its workspace.
 - **Advisor** is an optional, separately configured OpenClaw agent with its own workspace and reference library. Ordinary sessions run without an Advisor.
 
-In `full_training`, the Viewer reflects independently after Reveal.
+In `full_training`, Reveal starts the Viewer’s independent reflection.
 The AI Monitor adds its own reflection when it led the session. The Advisor
-then reviews the completed session and discusses it with the Viewer.
+can select excerpts from its reference library and query OpenClaw’s native
+memory index for prior advice for the current learner. Viewer and Monitor can
+review their own earlier notes in their post-Reveal turns.
 Full training shares the revealed target and sealed session record with the
-participating agents. The [Advisor setup guide](https://github.com/lukeskytorep-bot/echo-claw/blob/main/INSTALL.md#configure-an-advisor-echo-5)
-explains how to enable it. ECHO-CLAW supplies prompts for role-specific review
-notes. Automatic writes to personal agent memory are planned for a later stage.
+participating agents. Each role can propose a lesson for its own OpenClaw
+workspace memory. Choose `learning_memory: off` for full training without
+personal notes. See the [Advisor setup guide](https://github.com/lukeskytorep-bot/echo-claw/blob/main/INSTALL.md#configure-an-advisor-echo-5).
 
 ## What changed from the original ECHO-CLAW
 

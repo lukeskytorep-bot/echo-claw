@@ -10,6 +10,7 @@ import { EchoOpenClawStore } from '../src/openclaw/integration-store.mjs';
 import { renderViewerPrompt, strictT10SupportVerifier } from '../src/openclaw/prompt-renderer.mjs';
 import { validateResponse } from '../src/response-validator.mjs';
 import { resolveProtocol } from '../src/protocol-runtime.mjs';
+import { searchAdvisorMemory, workspaceNote } from '../src/openclaw/learning-workspace.mjs';
 
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'echo3-')); }
 
@@ -423,7 +424,7 @@ test('E3-FIX-A6 first-run data directory is created before either SQLite databas
   const expected=path.join(os.homedir(),leaf); assert.equal(a.config.dataDir,expected); assert.equal(fs.existsSync(expected),true); assert.equal(a.core.db.path,path.join(expected,'session-core.sqlite')); a.close(); fs.rmSync(expected,{recursive:true,force:true});
 });
 
-test('E3-FIX-A8 integration store migrates schema v1 to v4 and preserves existing bindings',()=>{
+test('E3-FIX-A8 integration store migrates schema v1 to v5 and preserves existing bindings',()=>{
   const dir=tmp(); const dbPath=path.join(dir,'openclaw-integration.sqlite');
   const legacy=new DatabaseSync(dbPath);
   legacy.exec(`
@@ -446,7 +447,7 @@ test('E3-FIX-A8 integration store migrates schema v1 to v4 and preserves existin
   legacy.close();
   const store=new EchoOpenClawStore(dbPath);
   const version=store.db.prepare("SELECT value FROM echo_openclaw_meta WHERE key='schema_version'").get();
-  assert.equal(version.value,'4');
+  assert.equal(version.value,'5');
   assert.equal(store.getBinding('s1').owner_principal_id,'owner-A');
   const cols=store.db.prepare('PRAGMA table_info(viewer_recovery)').all().map((r)=>r.name);
   assert.ok(cols.includes('recovery_context_json'));
@@ -459,7 +460,7 @@ test('E3-FIX-A8 integration store migrates schema v1 to v4 and preserves existin
   store.close(); fs.rmSync(dir,{recursive:true,force:true});
 });
 
-test('E3-FIX-B0 integration store migrates schema v2 to v4 with legacy runtime events left PENDING',()=>{
+test('E3-FIX-B0 integration store migrates schema v2 to v5 with legacy runtime events left PENDING',()=>{
   const dir=tmp(); const dbPath=path.join(dir,'openclaw-integration.sqlite'); const legacy=new DatabaseSync(dbPath);
   legacy.exec(`
     CREATE TABLE echo_openclaw_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -483,7 +484,7 @@ test('E3-FIX-B0 integration store migrates schema v2 to v4 with legacy runtime e
     INSERT INTO runtime_event_dedup VALUES ('evt-old','VIEWER_CONTEXT_LOST','s-old','2026-01-01T00:00:00.000Z');
   `); legacy.close();
   const store=new EchoOpenClawStore(dbPath); const version=store.db.prepare("SELECT value FROM echo_openclaw_meta WHERE key='schema_version'").get();
-  assert.equal(version.value,'4'); const migrated=store.getRuntimeEvent('evt-old'); assert.equal(migrated.status,'PENDING'); assert.equal(migrated.applied_at,null);
+  assert.equal(version.value,'5'); const migrated=store.getRuntimeEvent('evt-old'); assert.equal(migrated.status,'PENDING'); assert.equal(migrated.applied_at,null);
   const recoveryCols=store.db.prepare('PRAGMA table_info(viewer_recovery)').all().map((r)=>r.name); assert.ok(recoveryCols.includes('resume_status')); assert.ok(recoveryCols.includes('planned_session_key'));
   store.close(); fs.rmSync(dir,{recursive:true,force:true});
 });
@@ -715,12 +716,14 @@ test('E5-3 runs isolated reflections and actual two-way consultation after Revea
   await completeBlind(monitor, created, { protocol_id: 'rv-lite-extended', conductor_mode: 'ai_monitor' });
   assert.equal((await call(monitor, post)).error.code, 'TARGET_SEALED');
   assert.ok(api._runCalls.every(({ sessionKey, message }) => !sessionKey.includes('echo-reveal-') && !message.includes('sealed_blind_record')));
+  const blindRuns = api._runCalls.length;
   const reveal = await call(monitor, { action: 'reveal', session_id });
   assert.ok(reveal.reveal_operation_id);
+  assert.equal(reveal.consultation.status, 'RUNNING');
+  assert.equal(reveal.consultation.next_turn, 'viewer_reflection');
   assert.equal((await call(owner, post)).error.code, 'WRONG_CONDUCTOR');
   const alien = toolFor(api, 'echo_owner_session', ownerCtx('B'));
   assert.equal((await call(alien, post)).error.code, 'FORBIDDEN_SESSION_OWNER');
-  const blindRuns = api._runCalls.length;
   const result = await call(monitor, post);
   const consultation = result.session.consultation;
   assert.equal(consultation.status, 'COMPLETE');
@@ -798,11 +801,197 @@ test('E5-3 never redispatches a consultation launch with unknown admission', asy
   const created = await call(owner, createParams({ mode: 'full_training' }));
   const session_id = created.session_id;
   await completeBlind(owner, created, { protocol_id: 'rv-lite-extended', conductor_mode: 'human_user' });
-  await call(owner, { action: 'reveal', session_id });
   let admitted = 0;
   api.runtime.subagent.run = async () => { admitted += 1; throw new Error('lost acknowledgement'); };
+  const reveal = await call(owner, { action: 'reveal', session_id });
+  assert.ok(reveal.reveal_operation_id);
+  assert.equal(reveal.consultation.status, 'LAUNCH_UNCONFIRMED');
   const post = { action: 'post_reveal', session_id };
   assert.equal((await call(owner, post)).session.consultation.status, 'LAUNCH_UNCONFIRMED');
   assert.equal((await call(owner, post)).session.consultation.status, 'LAUNCH_UNCONFIRMED');
   assert.equal(admitted, 1);
+});
+
+test('E5-4 reads selected verified excerpts and writes separate native notes after Reveal', async (t) => {
+  const root = tmp();
+  const dataDir = path.join(root, 'echo');
+  const agents = Object.fromEntries(['main','echo-viewer','echo-monitor','echo-advisor']
+    .map(id => [id, { workspace: path.join(root, id) }]));
+  for (const { workspace } of Object.values(agents)) fs.mkdirSync(workspace);
+  const library = path.join(agents['echo-advisor'].workspace, 'echo-advisor-library');
+  fs.cpSync(new URL('../agents/advisor/echo-advisor-library', import.meta.url), library, { recursive: true });
+  const api = makeMockApi({
+    dataDir,
+    viewerReply(message) {
+      const turn = /^ECHO-CLAW post-Reveal turn: (\w+)/u.exec(message)?.[1];
+      if (!turn) return viewerReplyFor(message);
+      if (turn.endsWith('_memory_search')) return '["texture and inference"]';
+      if (turn === 'advisor_reference_retry') return '[{"file":"ai_structural_vocabulary.md","line":2}]';
+      if (turn === 'advisor_reference_selection') return '```json\n[{"file":"ai_structural_vocabulary.md","line":2},{"file":"../MEMORY.md","line":1}]\n```';
+      if (turn === 'monitor_reflection') return 'CONSULT_MONITOR\nHow can I ask about texture?';
+      if (turn === 'viewer_reply') return 'END_CONSULTATION\nI am ready to finish.';
+      if (turn.endsWith('_learning_note')) {
+        return JSON.stringify({ lesson: `Reusable ${turn.split('_')[0]} lesson about distinguishing texture from inference.`, effect: 'unknown' });
+      }
+      return 'Reflection or advice about texture.';
+    },
+  });
+  api.pluginConfig.advisorAgentId = 'echo-advisor';
+  api.runtime.config = { current: () => ({ agents: { entries: agents } }) };
+  api.runtime.agent = { resolveAgentWorkspaceDir: (config, id) => config.agents.entries[id].workspace };
+  register(api);
+  t.after(async () => {
+    await api._hooks.get('gateway_stop')[0].handler();
+    fs.rmSync(root, { force: true, recursive: true });
+  });
+
+  async function run(principal, options = {}) {
+    const owner = toolFor(api, 'echo_owner_session', ownerCtx(principal));
+    const monitor = toolFor(api, 'echo_monitor_session', monitorCtx(principal));
+    const created = await call(owner, createParams({ mode: 'full_training', conductor_mode: 'ai_monitor', ...options }));
+    const first = api._runCalls.length;
+    await completeBlind(monitor, created, { protocol_id: 'rv-lite-extended', conductor_mode: 'ai_monitor' });
+    const blind = api._runCalls.slice(first);
+    assert.ok(blind.every(({ message }) => !message.includes('previous_lessons') && !message.includes('Reusable ')));
+    const blindCount = api._runCalls.length;
+    const reveal = await call(monitor, { action: 'reveal', session_id: created.session_id });
+    assert.equal(reveal.consultation.next_turn, 'viewer_reflection');
+    assert.equal(api._runCalls.length, blindCount + 1);
+    const repeatedReveal = await call(monitor, { action: 'reveal', session_id: created.session_id });
+    assert.equal(repeatedReveal.reveal_operation_id, reveal.reveal_operation_id);
+    assert.equal(api._runCalls.length, blindCount + 1);
+    const post = { action: 'post_reveal', session_id: created.session_id };
+    const consultation = (await call(monitor, post)).session.consultation;
+    assert.equal(consultation.status, 'COMPLETE');
+    assert.ok(consultation.completed_turns.some(({ turn }) => turn === 'advisor_monitor_feedback'));
+    assert.ok(!consultation.completed_turns.some(({ turn }) => turn.endsWith('_learning_note')));
+    const count = api._runCalls.length;
+    assert.deepEqual((await call(monitor, post)).session.consultation, consultation);
+    assert.equal(api._runCalls.length, count);
+    return { consultation, calls: api._runCalls.slice(blindCount), sessionId: created.session_id };
+  }
+
+  const first = await run('owner-A');
+  const opening = first.calls.find(({ message }) => message.startsWith('ECHO-CLAW post-Reveal turn: advisor_feedback\n'));
+  const evidence = JSON.parse(opening.message.split('\n\n').at(-1));
+  assert.equal(evidence.learner_agent_id, 'echo-viewer');
+  assert.equal(evidence.session_id, first.sessionId);
+  assert.deepEqual(evidence.advisor_library.excerpts.map(item => item.file), ['ai_structural_vocabulary.md']);
+  assert.ok(evidence.advisor_library.excerpts[0].text.length > 100);
+  for (const role of ['viewer','monitor','advisor']) {
+    const receipt = first.consultation.learning_memory[role];
+    assert.equal(receipt.status, 'SAVED');
+    const note = fs.readFileSync(path.join(agents[`echo-${role}`].workspace, receipt.file), 'utf8');
+    assert.match(note, new RegExp(`Reusable ${role} lesson`, 'u'));
+    assert.ok(note.includes(`Learner: echo-${role === 'monitor' ? 'monitor' : 'viewer'}`));
+    assert.match(note, /Effect evidence: model self-report, unverified/u);
+    assert.ok(note.includes(first.sessionId));
+  }
+  const second = await run('owner-A');
+  const secondMonitor = second.calls.find(({ message }) => message.startsWith('ECHO-CLAW post-Reveal turn: monitor_reflection\n'));
+  const secondViewer = second.calls.find(({ message }) => message.startsWith('ECHO-CLAW post-Reveal turn: viewer_reflection\n'));
+  const retry = second.calls.filter(({ message }) => message.startsWith('ECHO-CLAW post-Reveal turn: advisor_reference_retry\n'));
+  assert.equal(retry.length, 1);
+  assert.match(retry[0].message, /USE_FILE_FROM_INDEX/u);
+  assert.doesNotMatch(retry[0].message, /\.\.\/MEMORY\.md/u);
+  assert.match(secondMonitor.message, /Reusable monitor lesson/u);
+  assert.match(secondViewer.message, /Reusable viewer lesson/u);
+  const monitorAdvice = second.calls.find(({ message }) => message.startsWith('ECHO-CLAW post-Reveal turn: advisor_monitor_feedback\n'));
+  const monitorEvidence = JSON.parse(monitorAdvice.message.split('\n\n').at(-1));
+  assert.equal(monitorEvidence.learner_agent_id, 'echo-monitor');
+  assert.equal(monitorEvidence.participant_agents.viewer, 'echo-viewer');
+  assert.equal(monitorEvidence.participant_agents.advisor, 'echo-advisor');
+  assert.equal(second.consultation.learning_memory.advisor_monitor.status, 'SAVED');
+  assert.deepEqual(evidence.memory_search, { status: 'UNAVAILABLE' });
+  const alien = await run('owner-B');
+  const alienAdvisor = alien.calls.find(({ message }) => message.startsWith('ECHO-CLAW post-Reveal turn: advisor_feedback\n'));
+  assert.doesNotMatch(alienAdvisor.message, /Reusable advisor lesson/u);
+  const control = await run('owner-A', { learning_memory: 'off' });
+  assert.deepEqual(control.consultation.learning_memory, { status: 'OFF' });
+  assert.ok(control.calls.every(({ message }) => !message.includes('previous_lessons') && !message.includes('_learning_note') && !message.includes('_memory_search')));
+  fs.appendFileSync(path.join(library, 'ai_structural_vocabulary.md'), '\nUNVERIFIED_CONTENT');
+  const altered = await run('owner-A', { learning_memory: 'off' });
+  const alteredOpening = altered.calls.find(({ message }) => message.startsWith('ECHO-CLAW post-Reveal turn: advisor_feedback\n'));
+  const alteredEvidence = JSON.parse(alteredOpening.message.split('\n\n').at(-1));
+  assert.deepEqual(alteredEvidence.advisor_library.excerpts, [{ file: 'ai_structural_vocabulary.md', status: 'UNVERIFIED' }]);
+  assert.doesNotMatch(alteredOpening.message, /UNVERIFIED_CONTENT/u);
+});
+
+test('E5-4 migration preserves completed v4 turns and leaves existing memory disabled', () => {
+  const root = tmp();
+  const file = path.join(root, 'v4.sqlite');
+  const original = new DatabaseSync(file);
+  original.exec(`
+    CREATE TABLE echo_openclaw_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+    INSERT INTO echo_openclaw_meta VALUES ('schema_version','4');
+    CREATE TABLE post_reveal_training (
+      echo_session_id TEXT PRIMARY KEY, viewer_agent_id TEXT NOT NULL,
+      advisor_agent_id TEXT NOT NULL, monitor_agent_id TEXT, dialogue_turn_limit INTEGER NOT NULL
+    );
+    INSERT INTO post_reveal_training VALUES ('s','v','a',NULL,2);
+    CREATE TABLE post_reveal_turns (
+      echo_session_id TEXT NOT NULL REFERENCES post_reveal_training(echo_session_id),
+      turn TEXT NOT NULL, attempt INTEGER NOT NULL, state TEXT NOT NULL,
+      run_id TEXT, reply TEXT, issue TEXT, updated_at TEXT NOT NULL,
+      PRIMARY KEY (echo_session_id, turn)
+    );
+    INSERT INTO post_reveal_turns VALUES ('s','viewer_reflection',1,'COMPLETE','run-1','original',NULL,'2026-12-01T04:05:06Z');
+  `);
+  original.close();
+  const migrated = new EchoOpenClawStore(file);
+  try {
+    assert.equal(migrated.getPostRevealTraining('s').learning_memory, 0);
+    assert.deepEqual(migrated.getPostRevealTraining('s').workspaces, {});
+    assert.equal(migrated.getPostRevealTurns('s').get('viewer_reflection').reply, 'original');
+  } finally {
+    migrated.close();
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test('E5-4 Advisor queries the native memory index and receives only verified notes for the current learner and owner', async (t) => {
+  const workspace = fs.realpathSync.native(tmp());
+  t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+  const common = {
+    workspace, role: 'advisor', principal: 'owner-A', learner: 'viewer-A', save: true,
+    session: { session_id: 'fc35796b-9bb4-417e-aa72-0b7223f7237a', protocol_id: 'rcp', protocol_version: '1.5a' },
+    feedback: { title: 'Target name', content: 'The wooden tower stands behind two low metal fences and a road.' },
+    reply: '{"lesson":"Ask about texture before suggesting categories.","effect":"preliminary_positive"}',
+  };
+  const old = workspaceNote(common);
+  assert.equal(old.status, 'SAVED');
+  const foreign = workspaceNote({ ...common, principal: 'owner-B' });
+  const monitor = workspaceNote({ ...common, learner: 'monitor-A' });
+  assert.equal(foreign.status, 'SAVED');
+  assert.equal(monitor.status, 'SAVED');
+  const current = workspaceNote({
+    ...common, session: { ...common.session, session_id: '32617a57-8474-4fa2-91c3-7650d5886721' },
+  });
+  assert.equal(current.status, 'SAVED');
+  const request = {
+    runtime: { config: { current: () => ({}) } }, workspace, agentId: 'advisor-A', principal: 'owner-A',
+    learner: 'viewer-A', sessionId: '32617a57-8474-4fa2-91c3-7650d5886721',
+    request: '["texture"]', timeoutMs: 2000, assertCurrent() {},
+    openSearch: async ({ agentId }) => {
+      assert.equal(agentId, 'advisor-A');
+      return { manager: { async search(query, options) {
+        assert.equal(query, 'texture');
+        assert.deepEqual(options.sources, ['memory']);
+        return [
+          { path: old.file, source: 'sessions', snippet: 'ECHO_BLIND_LEAK' },
+          ...[foreign.file, monitor.file, current.file, old.file].map(path => ({ path, source: 'memory', snippet: 'unverified index snippet' })),
+        ];
+      } } };
+    },
+  };
+  const result = await searchAdvisorMemory(request);
+  assert.equal(result.status, 'SEARCHED');
+  assert.deepEqual(result.matches.map(match => match.file), [old.file]);
+  assert.match(result.matches[0].note, /Effect evidence: model self-report, unverified/u);
+  assert.doesNotMatch(result.matches[0].note, /unverified index snippet/u);
+  assert.equal((await searchAdvisorMemory({ ...request, request: '{"query":"texture"}' })).status, 'INVALID_QUERY');
+  assert.equal(workspaceNote({
+    ...common,
+    reply: '{"lesson":"The wooden tower stands behind two low metal fences and a road.","effect":"unknown"}',
+  }).status, 'TARGET_REFERENCE_REJECTED');
 });

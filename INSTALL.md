@@ -71,20 +71,45 @@ Setup and doctor report the role models and Advisor configuration in
 configuration. Provider connectivity needs a separate live test. The owner
 agent can relay setup guidance in chat when asked about full training.
 For full training, ask the owner agent to create a session in
-`full_training` mode. After the normal Reveal, `post_reveal` starts the
-independent Viewer reflection and, when an AI Monitor led the session, its
-reflection. The Advisor then consults the Viewer. An optional follow-up and
-a Monitor exchange fit within the default five dialogue turns. Set
-`consultation_turn_limit` to two for the initial Advisor/Viewer exchange only.
-Full training shares the revealed target and sealed session record with the
-participating OpenClaw agents.
+`full_training` mode. Reveal starts the Viewer’s independent reflection.
+Use `post_reveal` to collect the pending turn and continue. If an AI Monitor
+led the session, it adds its own reflection before the Advisor consults the
+Viewer. An optional Viewer follow-up and a Monitor exchange fit within the
+default five dialogue turns. The Viewer can end its own exchange while a
+Monitor request stays active. Set `consultation_turn_limit` to two for the
+initial Advisor/Viewer exchange only. Full training shares the revealed
+target and sealed session record with the participating OpenClaw agents.
 
-If the consultation is still running, call `post_reveal` again to collect it.
 A confirmed failed turn can be tried once more. An unconfirmed launch is
-reported as `LAUNCH_UNCONFIRMED` to avoid starting a duplicate. The RV session
-can close independently. Review notes are suggested in the role prompts.
-Automatic reference lookup and confirmed writes to personal memory are
-outside this stage.
+reported as `LAUNCH_UNCONFIRMED`. The RV session can close independently, and
+`post_reveal` can still resume pending consultation work for that session.
+
+### Learning notes
+
+Full training uses each role’s OpenClaw workspace by default. After the
+dialogue each participating role can propose a generalized note or return
+`NO_CHANGE`. ECHO stores verified notes under `memory/` in that role’s own
+workspace. Each note records the learner, session and protocol. A reported
+effect is a model self-report until independently verified. ECHO rejects
+exact target identifiers and copied passages from the target description.
+Viewer and Monitor can review their own earlier notes during reflection and
+discussion after Reveal.
+
+The Advisor writes its own search queries for the relevant learner. ECHO
+runs those queries against OpenClaw’s active memory index and checks the
+returned paths against the current owner and learner before reading matching
+notes from the Advisor’s workspace. Viewer and Monitor consultations use
+separate learner IDs. The Advisor receives the search outcome, including an
+explicit status when the native index is unavailable.
+Ordinary sessions still return review and note prompts. Set
+`learning_memory` to `off` when creating a full-training session to skip
+personal note reads and writes for that session.
+
+`consultation.learning_memory` reports the outcome for each role.
+`SAVED` means ECHO verified the file contents, and `NO_CHANGE` means
+the role proposed no update. Workspace errors are reported separately
+from completion of the dialogue. OpenClaw can index the Markdown files in
+its native workspace memory according to the host configuration.
 
 ### Advisor reference library
 
@@ -96,8 +121,12 @@ an existing bundled file contains different content.
 
 Doctor reports the workspace path and library status in
 `training.advisorLibrary`. `FILES_VERIFIED` means the installed references
-match the bundled source manifest. ECHO gives the library pointer to the
-Advisor. Verifying the files does not exercise the native reader.
+match the bundled source manifest. During a consultation the Advisor can
+select up to three excerpts from the installed text references. ECHO obtains
+the role's workspace from OpenClaw and verifies the selected files against
+the bundled manifest before passing the excerpts and source names to the
+Advisor. Invalid selections receive a specific correction and one retry.
+Blind turns use the sealed protocol context.
 
 The bundled library contains public training material, including the full
 protocols and both vocabularies. See [NOTICE.md](NOTICE.md) and

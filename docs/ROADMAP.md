@@ -42,18 +42,18 @@ Implemented offline scope:
 - opt-in full RV Lite Core session capture through Reveal and CLOSED
 - Windows PowerShell and POSIX wrappers
 
-Final ECHO-4 gate still requires a real OpenClaw 2026.11.7 Gateway on a supported Node runtime.
+The final ECHO-4 gate requires the supported OpenClaw 2026.12.1 Gateway and an authorized provider run.
 
 ## ECHO-5 - autonomous training and learning
 
-E5-1 adds an optional dedicated Advisor binding, role and model diagnostics,
-and a separate guard for full-training requests. The usual RV flow remains
-available.
+- E5-1 binds a dedicated Advisor and reports the role configuration.
+- E5-2 provisions Monitor references and the Advisor’s library.
+- E5-3 runs a bounded post-Reveal consultation with independent reflections
+  and durable per-turn recovery.
+- E5-4 starts the first reflection at Reveal, provides verified library excerpts,
+  and records personal learning notes in the roles’ OpenClaw workspaces.
+  The Advisor formulates queries for OpenClaw’s native memory index.
+  Results are scoped to the session owner and separate Viewer or Monitor learners.
 
-Planned scope:
-
-- opt-in scheduled training
-- target selection policies
-- post-Reveal learning lifecycle
-- confirmed/rejected/retired pattern handling
-- cost/frequency/session limits
+Subsequent stages cover optional scheduling, target selection policies,
+shared teaching patterns, Dreaming, and cost and frequency limits.

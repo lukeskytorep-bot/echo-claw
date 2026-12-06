@@ -22,6 +22,7 @@ const TOOL_PARAMETERS = {
     conductor_mode: { type: 'string', enum: ['human_user','ai_monitor'] },
     tasking_mode: { type: 'string', enum: ['neutral_code','no_code'] },
     mode: { type: 'string', enum: ['manual','training','automation','full_training'] },
+    learning_memory: { type: 'string', enum: ['workspace', 'off'], description: 'Full training only. Store verified role notes in the native agent workspace after Reveal. Defaults to workspace.' },
     consultation_turn_limit: { type: 'integer', enum: [2, 5], description: 'Full training dialogue turn limit after independent reflections. Defaults to five, including optional Monitor consultation.' },
     language: { type: 'string', enum: ['pl','en'] },
     human_blindness: { type: 'string', enum: ['BLIND','USER_KNOWN','PARTIALLY_KNOWN'] },
@@ -46,7 +47,7 @@ const monitorParameters = {
 
 const sessionGuidance = (toolName) => [
   `For Remote Viewing (RV), RCP, RV Lite, or Telepathy, use ${toolName}.`,
-  'Follow the state returned by the tool. After a successful Reveal, call post_reveal before close to obtain the review and note prompts. For full training, follow consultation.next_action to collect a pending turn or resume the dialogue. If still running, tell the user and collect on a later interaction. If the tool is unavailable, stop and report the blocker; never simulate an RV step from memory.',
+  'Follow the state returned by the tool. Reveal starts the full-training consultation. Follow consultation.next_action to collect pending work or resume. For ordinary sessions call post_reveal before close to obtain the review and note prompts. If still running, tell the user and collect on a later interaction. If the tool is unavailable, stop and report the blocker; never simulate an RV step from memory.',
   'For operator diagnostics, use openclaw echo-claw doctor.' + (toolName === 'echo_owner_session'
     ? ' For ECHO setup or full training, call training_setup and relay its current guidance to the owner.'
     : ''),

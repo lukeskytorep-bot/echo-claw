@@ -10,7 +10,8 @@ import { EchoError } from '../errors.mjs';
 import { EchoOpenClawStore } from './integration-store.mjs';
 import { renderViewerPrompt, strictT10SupportVerifier } from './prompt-renderer.mjs';
 import { postRevealGuidance } from './post-reveal-guidance.mjs';
-import { consultationSummary, reviewMessage, reviewTurns } from './post-reveal-training.mjs';
+import { consultationSummary, learnerRole, reviewMessage, reviewTurns } from './post-reveal-training.mjs';
+import { advisorReferences, learningWorkspaces, parseWorkspaceReply, previousLessons, searchAdvisorMemory, workspaceNote } from './learning-workspace.mjs';
 import { strictBlindNeutralityVerifier } from './neutrality-verifier.mjs';
 
 function sha256Json(value) { return crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex'); }
@@ -83,10 +84,12 @@ export class EchoOpenClawAdapter {
   prepareSession(ctx, input = {}) {
     const fullTraining = input.mode === 'full_training';
     const turnLimit = input.consultation_turn_limit ?? 5;
+    const memory = input.learning_memory ?? 'workspace';
     if (fullTraining) {
       this.authority.requireRole(ctx, ['human_user']);
       if (!this.config.advisorAgentId) throw new EchoError('ADVISOR_REQUIRED', 'Full training requires a separate OpenClaw Advisor. Use training_setup for configuration instructions.');
       if (!this.#isSeparateAdvisor(this.config.advisorAgentId)) throw new EchoError('INVALID_ADVISOR_AGENT', 'Advisor must be separate from the owner, Viewer and Monitor.');
+      if (!['workspace', 'off'].includes(memory)) throw new EchoError('INVALID_LEARNING_MEMORY', 'Learning memory must be workspace or off.');
       if (![2, 5].includes(turnLimit)) throw new EchoError('INVALID_CONSULTATION_TURN_LIMIT', 'Consultation turn limit must be 2 or 5.');
     }
     const protocol = resolveProtocol(input.protocol_id ?? 'rv-lite-extended', input.protocol_version ?? (input.protocol_id === 'rcp' ? '1.5a' : input.protocol_id === 'telepathy' ? '1.1' : '1.1.0'));
@@ -109,8 +112,13 @@ export class EchoOpenClawAdapter {
     const internal = this.core.getSession(this.systemCtx, session.session_id);
     this.store.bindViewer({ echoSessionId: session.session_id, ownerPrincipalId: internal.owner_principal_id, viewerAgentId: this.config.viewerAgentId, viewerSessionKey: key, coreViewerSessionId: key });
     if (fullTraining) {
+      const monitor = session.conductor_mode === 'ai_monitor' ? this.config.monitorAgentId : null;
       this.store.bindPostRevealTraining(session.session_id, this.config.viewerAgentId, this.config.advisorAgentId,
-        session.conductor_mode === 'ai_monitor' ? this.config.monitorAgentId : null, turnLimit);
+        monitor, turnLimit, memory === 'workspace', this.#availableWorkspaces({
+          viewer_agent_id: this.config.viewerAgentId,
+          advisor_agent_id: this.config.advisorAgentId,
+          monitor_agent_id: monitor,
+        }));
     }
     return this.#withConsultation(this.core.getSession(ctx, session.session_id));
   }
@@ -120,7 +128,50 @@ export class EchoOpenClawAdapter {
       && ![this.config.ownerAgentId, this.config.viewerAgentId, this.config.monitorAgentId].includes(advisor);
   }
 
-  #withConsultation(session) {
+  #availableWorkspaces(binding) {
+    return learningWorkspaces(this.api.runtime, {
+      owner: this.config.ownerAgentId, viewer: binding.viewer_agent_id,
+      monitor: binding.monitor_agent_id ?? this.config.monitorAgentId, advisor: binding.advisor_agent_id,
+    }, this.config.dataDir);
+  }
+
+  #boundWorkspaces(binding) {
+    const current = this.#availableWorkspaces(binding);
+    return Object.fromEntries(Object.entries(binding.workspaces).filter(([role, dir]) => current[role] === dir));
+  }
+
+  #consultationStatus(session, binding, replies, { feedback, save = false, assertCurrent = () => {} } = {}) {
+    const summary = consultationSummary(binding, replies, postRevealGuidance(session));
+    if (!binding.learning_memory) return { ...summary, learning_memory: { status: 'OFF' } };
+    const roots = this.#boundWorkspaces(binding);
+    const principal = this.store.getBinding(session.session_id).owner_principal_id;
+    const authors = [['viewer', 'viewer'], ['advisor', 'advisor']];
+    if (binding.monitor_agent_id) authors.push(['monitor', 'monitor']);
+    if (binding.workspaces.advisor && replies.has('advisor_monitor_memory_search')) authors.push(['advisor_monitor', 'advisor']);
+    const learning = Object.fromEntries(authors.map(([kind, role]) => {
+      const row = replies.get(`${kind}_learning_note`);
+      if (!roots[role]) return [kind, { status: 'WORKSPACE_UNAVAILABLE' }];
+      if (row?.state !== 'COMPLETE') {
+        return [kind, { status: row?.state === 'FAILED' && row.attempt >= 2 ? 'PROPOSAL_FAILED' : 'AWAITING_PROPOSAL' }];
+      }
+      if (!feedback) return [kind, { status: 'AWAITING_VERIFICATION' }];
+      if (save) assertCurrent();
+      const learner = binding[`${kind.includes('monitor') ? 'monitor' : 'viewer'}_agent_id`];
+      // E5-4 wrote the Monitor's own notes using the Viewer key.
+      if (kind === 'monitor') {
+        const previous = workspaceNote({ role, workspace: roots[role], principal, learner: binding.viewer_agent_id,
+          session, feedback, reply: row.reply, save: false });
+        if (previous.status === 'SAVED') return [kind, previous];
+      }
+      return [kind, workspaceNote({ role, workspace: roots[role], principal, learner, session, feedback, reply: row.reply, save })];
+    }));
+    const retryWrite = authors.some(([kind, role]) => roots[role] && replies.get(`${kind}_learning_note`)?.state === 'COMPLETE'
+      && ['PENDING_WRITE', 'WORKSPACE_UNAVAILABLE'].includes(learning[kind].status));
+    return { ...summary, learning_memory: learning,
+      ...(retryWrite && summary.status === 'COMPLETE' ? { next_action: 'post_reveal' } : {}) };
+  }
+
+  #withConsultation(session, ctx) {
     const binding = this.store.getPostRevealTraining(session.session_id);
     if (!binding) return session;
     const revealed = ['REVEALED', 'POST_REVEAL', 'CLOSED'].includes(session.state);
@@ -128,12 +179,13 @@ export class EchoOpenClawAdapter {
       ...session,
       training_mode: 'full_training',
       consultation: revealed
-        ? consultationSummary(binding, this.store.getPostRevealTurns(session.session_id), postRevealGuidance(session))
+        ? this.#consultationStatus(session, binding, this.store.getPostRevealTurns(session.session_id),
+          { feedback: this.core.getTargetFeedback(ctx, session.session_id) })
         : { status: 'AWAITING_REVEAL' },
     };
   }
 
-  async #runConsultation(session, feedback, binding, assertCurrent) {
+  async #runConsultation(session, feedback, binding, assertCurrent, { startOnly = false } = {}) {
     const sessionId = session.session_id;
     if (binding.advisor_agent_id !== this.config.advisorAgentId || !this.#isSeparateAdvisor(binding.advisor_agent_id)
         || binding.viewer_agent_id !== this.config.viewerAgentId
@@ -146,19 +198,50 @@ export class EchoOpenClawAdapter {
       adjuncts: this.core.getFrozenAdjuncts(this.systemCtx, sessionId).map(({ step_instance_id, instruction_text }) => ({ step_instance_id, instruction_text })),
       t9_questions: JSON.parse(this.core.getSession(this.systemCtx, sessionId).telepathy_tasking_questions_json ?? '[]').map(({ text }) => text),
     } : undefined;
-    const summarize = (replies) => consultationSummary(binding, replies, guidance);
+    const summarize = (replies, save = false) => this.#consultationStatus(session, binding, replies, { feedback, save, assertCurrent });
     const deadline = Date.now() + this.waitTimeoutMs;
 
     while (true) {
       const replies = this.store.getPostRevealTurns(sessionId);
       const summary = summarize(replies);
-      if (!summary.next_action || Date.now() >= deadline) return summary;
+      if (summary.status === 'COMPLETE') return startOnly ? summary : summarize(replies, true);
+      if (!summary.next_action || Date.now() >= deadline || (startOnly && summary.status !== 'READY')) return summary;
       const turn = reviewTurns(binding, replies, guidance).find(({ name }) => name === summary.next_turn);
       const agentId = binding[`${turn.role}_agent_id`];
-      const message = reviewMessage({ turn, session, feedback, acceptedResults, monitorInterventions, replies });
       assertCurrent();
       let active = replies.get(turn.name);
       if (active?.state !== 'RUNNING') {
+        const roots = this.#boundWorkspaces(binding);
+        const workspaceData = {};
+        const learner = binding[`${learnerRole(turn)}_agent_id`];
+        const principal = this.store.getBinding(sessionId).owner_principal_id;
+        if (turn.role === 'advisor') {
+          const selected = parseWorkspaceReply(replies.get('advisor_reference_selection')?.reply);
+          const corrected = parseWorkspaceReply(replies.get('advisor_reference_retry')?.reply);
+          if (turn.name === 'advisor_reference_selection' || turn.name === 'advisor_reference_retry') {
+            workspaceData.advisor_library = advisorReferences(roots.advisor);
+            if (turn.name.endsWith('_retry')) workspaceData.selection_issues = selected?.issues;
+          } else {
+            const selection = corrected?.selection ?? selected?.selection ?? selected;
+            workspaceData.advisor_library = advisorReferences(roots.advisor, selection ?? []);
+          }
+          if (binding.learning_memory && (!turn.workspaceTurn || turn.name.endsWith('_learning_note'))) {
+            const queryTurn = learnerRole(turn) === 'monitor' ? 'advisor_monitor_memory_search' : 'advisor_memory_search';
+            const request = replies.get(queryTurn)?.reply;
+            if (request) workspaceData.memory_search = await searchAdvisorMemory({
+              runtime: this.api.runtime, workspace: roots.advisor, agentId, principal, learner, sessionId,
+              request, timeoutMs: deadline - Date.now(), assertCurrent,
+            });
+          }
+        } else if (binding.learning_memory) {
+          workspaceData.previous_lessons = previousLessons(roots[turn.role], turn.role, principal, learner, sessionId);
+          if (turn.role === 'monitor' && workspaceData.previous_lessons.length === 0) {
+            workspaceData.previous_lessons = previousLessons(roots.monitor, 'monitor', principal, binding.viewer_agent_id, sessionId);
+          }
+        }
+        assertCurrent();
+        if (Date.now() >= deadline) return summarize(this.store.getPostRevealTurns(sessionId));
+        const message = reviewMessage({ turn, session, feedback, acceptedResults, monitorInterventions, replies, binding, workspaceData });
         const attempt = this.store.claimPostRevealTurn(sessionId, turn.name);
         if (!attempt) return summarize(this.store.getPostRevealTurns(sessionId));
         let launched;
@@ -177,6 +260,7 @@ export class EchoOpenClawAdapter {
         if (typeof launched?.runId !== 'string' || !launched.runId) return summarize(this.store.getPostRevealTurns(sessionId));
         this.store.recordPostRevealRun(sessionId, turn.name, attempt, launched.runId);
         active = { attempt, run_id: launched.runId };
+        if (startOnly) return summarize(this.store.getPostRevealTurns(sessionId));
       }
       let waited;
       try {
@@ -198,8 +282,14 @@ export class EchoOpenClawAdapter {
       const issue = waited.status === 'timeout' ? 'HOST_RUN_TIMED_OUT'
         : waited.status === 'error' ? 'HOST_RUN_FAILED'
         : !reply ? 'EMPTY_REPLY' : reply.length > 4000 ? 'REPLY_TOO_LONG' : null;
+      let storedReply = reply;
+      if (!issue && ['advisor_reference_selection', 'advisor_reference_retry'].includes(turn.name)) {
+        const selection = parseWorkspaceReply(reply);
+        const { issues = [] } = advisorReferences(this.#boundWorkspaces(binding).advisor, selection);
+        storedReply = JSON.stringify({ selection, issues });
+      }
       this.store.finishPostRevealTurn(sessionId, turn.name, active.attempt, active.run_id,
-        issue ? { issue } : { reply });
+        issue ? { issue } : { reply: storedReply });
       if (issue) return summarize(this.store.getPostRevealTurns(sessionId));
     }
   }
@@ -446,7 +536,7 @@ export class EchoOpenClawAdapter {
       this.authority.requireRole(ctx, ['human_user']);
       return {
         full_training_available: this.#isSeparateAdvisor(this.config.advisorAgentId),
-        full_training_usage: 'In create, choose mode full_training. After Reveal, post_reveal starts the configured role turns and shares the Revealed target and sealed session record with those agents. Call post_reveal again to collect a pending run or retry a confirmed failure.',
+        full_training_usage: 'In create, choose full_training. Reveal starts the first reflection. Use post_reveal to collect pending work and continue. Role notes are stored in the workspace by default. Choose learning_memory off for a run without personal note reads or writes.',
         advisor_agent_id: this.config.advisorAgentId ?? null,
         advisor_setup: 'Add or choose a separate OpenClaw agent, then run openclaw echo-claw setup --advisor-agent <id> --accept-capabilities.',
         monitor_agent_id: this.config.monitorAgentId,
@@ -455,7 +545,7 @@ export class EchoOpenClawAdapter {
       };
     }
     if (action === 'create') return effect(() => this.prepareSession(ctx, params));
-    if (action === 'status') return this.#withConsultation(this.core.getSession(ctx, params.session_id));
+    if (action === 'status') return this.#withConsultation(this.core.getSession(ctx, params.session_id), ctx);
     if (params.session_id) {
       const recoveryWorkflow = this.store.getRecovery(params.session_id);
       if (recoveryWorkflow?.recovery_context && ['PENDING','CORE_APPLIED'].includes(recoveryWorkflow.resume_status) && action !== 'resume') {
@@ -476,10 +566,28 @@ export class EchoOpenClawAdapter {
     if (action === 'freeze_t9') return effect(() => this.core.freezeTelepathyTaskingQuestions(ctx, params.session_id, params.questions, { neutralityVerifier: strictBlindNeutralityVerifier, neutralityVerifierId: 'echo-openclaw-strict-blind-v1' }));
     if (action === 'freeze_adjunct') return effect(() => this.core.freezeAdjunct(ctx, params.session_id, params.instruction, { neutralityVerifier: strictBlindNeutralityVerifier, neutralityVerifierId: 'echo-openclaw-strict-blind-v1' }));
     if (action === 'cancel') return effect(() => this.core.cancel(ctx, params.session_id, params.reason ?? 'cancelled by conductor'));
-    if (action === 'reveal') return effect(() => {
-      const key = `openclaw:${params.session_id}:reveal:v1`;
-      const auth = this.core.authorizeReveal(ctx, params.session_id, key);
-      return this.core.executeReveal(ctx, params.session_id, auth.authorization_id, key);
+    if (action === 'reveal') return effect(async () => {
+      const id = params.session_id;
+      const key = `openclaw:${id}:reveal:v1`;
+      const binding = this.store.getPostRevealTraining(id);
+      let session = binding ? this.#assertConductorExecution(ctx, id) : null;
+      let feedback;
+      if (session && ['REVEALED', 'POST_REVEAL', 'CLOSED'].includes(session.state)) {
+        feedback = this.core.getTargetFeedback(ctx, id);
+      } else {
+        const auth = this.core.authorizeReveal(ctx, id, key);
+        feedback = this.core.executeReveal(ctx, id, auth.authorization_id, key);
+      }
+      if (!binding) return feedback;
+      try {
+        assertCurrent();
+        session = this.core.getSession(ctx, id);
+        if (session.state === 'REVEALED') session = this.core.enterPostReveal(ctx, id);
+        const consultation = await this.#runConsultation(session, feedback, binding, assertCurrent, { startOnly: true });
+        return { ...feedback, consultation };
+      } catch (error) {
+        return { ...feedback, consultation: { status: 'START_DEFERRED', issue: error.code ?? 'CONSULTATION_START_DEFERRED', next_action: 'post_reveal' } };
+      }
     });
     if (action === 'post_reveal') return effect(async () => {
       const feedback = this.core.getTargetFeedback(ctx, params.session_id);
@@ -494,7 +602,7 @@ export class EchoOpenClawAdapter {
       session = this.core.getSession(ctx, params.session_id);
       return { feedback, session: { ...session, training_mode: 'full_training', consultation }, review_guidance: postRevealGuidance(session) };
     });
-    if (action === 'close') return effect(() => this.#withConsultation(this.core.closeSession(ctx, params.session_id)));
+    if (action === 'close') return effect(() => this.#withConsultation(this.core.closeSession(ctx, params.session_id), ctx));
     throw new EchoError('UNKNOWN_OPENCLAW_ACTION', `unknown ECHO action ${action}`);
   }
 }
