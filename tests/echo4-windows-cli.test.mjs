@@ -103,6 +103,7 @@ test('preflight and doctor block fail-closed on rogue copy inside OpenClaw bundl
   fs.copyFileSync(path.join(project,'tests','fixtures','fake-openclaw.mjs'),f.entry);
   const rogue=path.join(f.root,'dist','extensions','echo-claw');
   fs.mkdirSync(rogue,{recursive:true});
+  const expectedPath = fs.realpathSync(rogue);
   const stateFile=path.join(f.dir,'host-state.json');
   fs.writeFileSync(stateFile,JSON.stringify({version:'2026.12.1',config:{},installed:false,gateway:true,commands:[]}));
   const prior=process.env.FAKE_OPENCLAW_STATE; process.env.FAKE_OPENCLAW_STATE=stateFile;
@@ -112,12 +113,12 @@ test('preflight and doctor block fail-closed on rogue copy inside OpenClaw bundl
     const pf=preflight({command,nodeVersion:'24.22.1'});
     assert.equal(pf.ok,false);
     assert.equal(pf.status,'BLOCKED');
-    assert.ok(pf.warnings?.some(w=>w.code==='SHADOWED_BUNDLED_EXTENSIONS_COPY'&&w.path===rogue));
+    assert.ok(pf.warnings?.some(w=>w.code==='SHADOWED_BUNDLED_EXTENSIONS_COPY'&&w.path===expectedPath));
     assert.ok(pf.checks.some(c=>c.id==='unmanaged-bundled-copy'&&c.ok===false));
     const doc=doctor({command,nodeVersion:'24.22.1'});
     assert.equal(doc.ok,false);
     assert.equal(doc.status,'BLOCKED');
-    assert.ok(doc.warnings?.some(w=>w.code==='SHADOWED_BUNDLED_EXTENSIONS_COPY'&&w.path===rogue));
+    assert.ok(doc.warnings?.some(w=>w.code==='SHADOWED_BUNDLED_EXTENSIONS_COPY'&&w.path===expectedPath));
   } finally { if(prior===undefined)delete process.env.FAKE_OPENCLAW_STATE; else process.env.FAKE_OPENCLAW_STATE=prior; }
 });
 
