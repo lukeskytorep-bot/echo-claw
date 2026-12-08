@@ -51,6 +51,29 @@ test('CLI metadata mode registers descriptors without touching runtime or agent 
   assert.equal(calls[0].descriptors[0].name, 'echo-claw');
 });
 
+test('tool-discovery and discovery modes register CLI, tools, and typed hooks without initializing runtime DBs', () => {
+  for (const registrationMode of ['tool-discovery', 'discovery']) {
+    const plugin = createEchoPluginDefinition();
+    const cli = [], tools = [], hooks = [];
+    plugin.register({
+      registrationMode,
+      get runtime() { assert.fail(`${registrationMode} inspection must not touch runtime`); },
+      registerCli(_registrar, opts) { cli.push(opts); },
+      registerTool(_def, opts) { tools.push(opts.name); },
+      on(hookName) { hooks.push({ name: hookName }); },
+    });
+    assert.equal(cli[0].descriptors[0].name, 'echo-claw');
+    assert.deepEqual(tools, ['echo_owner_session', 'echo_monitor_session']);
+    const verified = assertRuntimeRegistration({
+      inspectionScope: 'cli',
+      diagnostics: [],
+      typedHooks: hooks,
+      plugin: { id: 'echo-claw', status: 'loaded', imported: true, toolNames: tools },
+    });
+    assert.equal(verified.ok, true);
+  }
+});
+
 test('managed setup is repeatable, defers reload and rolls back without uninstalling the plugin', (t) => {
   const dir = temp(t);
   const file = path.join(dir, 'state.json');

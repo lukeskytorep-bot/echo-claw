@@ -97,6 +97,17 @@ function validateLocalPlugin() {
   }
 }
 
+function findUnmanagedPackageCopies(packageRoot) {
+  if (!packageRoot) return { passive: [], shadowing: [] };
+  const passive = [path.join(packageRoot, 'plugins', ECHO4_PLUGIN_ID)].filter((p) => fs.existsSync(p));
+  const shadowing = [
+    path.join(packageRoot, 'dist', 'extensions', ECHO4_PLUGIN_ID),
+    path.join(packageRoot, 'dist-runtime', 'extensions', ECHO4_PLUGIN_ID),
+    path.join(packageRoot, 'extensions', ECHO4_PLUGIN_ID),
+  ].filter((p) => fs.existsSync(p));
+  return { passive, shadowing };
+}
+
 export function preflight({ command, requireGateway = false, source = 'local-link', nodeVersion = process.versions.node } = {}) {
   const result = { ok: true, node: { version: nodeVersion, supported: supportedNodeVersion(nodeVersion) }, openclaw: {}, checks: [] };
   if (!result.node.supported) {
@@ -107,8 +118,16 @@ export function preflight({ command, requireGateway = false, source = 'local-lin
   const version = vr.status === 0 && !vr.error ? parseVersion(`${vr.stdout}\n${vr.stderr}`) : null;
   result.openclaw = { version, supported: supportedOpenClawVersion(version), raw: vr.stdout.trim() || vr.stderr.trim(), launch: vr.launch, error: vr.error, errorCode: vr.errorCode, exitStatus: vr.status };
   result.environment = { platform: process.platform, wsl: process.platform === 'linux' && !!(process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP) };
-  const manual = vr.launch?.packageRoot && path.join(vr.launch.packageRoot, 'plugins', ECHO4_PLUGIN_ID);
-  if (manual && fs.existsSync(manual)) result.warnings = [{ code: 'UNMANAGED_PLUGIN_COPY', path: manual, message: 'A possible unmanaged copy exists inside the OpenClaw npm package. Do not delete it automatically; check inventory and use official plugin installation.' }];
+  const unmanaged = findUnmanagedPackageCopies(vr.launch?.packageRoot);
+  const warnings = [
+    ...unmanaged.passive.map((p) => ({ code: 'UNMANAGED_PLUGIN_COPY', path: p, message: 'A possible unmanaged copy exists inside the OpenClaw npm package. Do not delete it automatically; check inventory and use official plugin installation.' })),
+    ...unmanaged.shadowing.map((p) => ({ code: 'SHADOWED_BUNDLED_EXTENSIONS_COPY', path: p, message: 'An unmanaged echo-claw directory exists inside OpenClaw bundled extensions and shadows official plugin loading. Remove this rogue directory manually before installing or starting Gateway.' })),
+  ];
+  if (warnings.length) result.warnings = warnings;
+  if (unmanaged.shadowing.length) {
+    result.ok = false;
+    result.checks.push({ id: 'unmanaged-bundled-copy', ok: false, paths: unmanaged.shadowing, message: `Remove unmanaged echo-claw directory from OpenClaw bundled extensions (${unmanaged.shadowing.join(', ')}) before installation.` });
+  }
   if (!result.openclaw.supported) {
     result.ok = false;
     result.checks.push({ id: 'openclaw-version', ok: false, message: version ? `Expected >=${ECHO4_OPENCLAW_MIN} <${ECHO4_OPENCLAW_MAX_EXCLUSIVE}; got ${version}` : `OpenClaw version command failed: ${vr.error || vr.stderr.trim() || vr.stdout.trim() || `exit ${vr.status}`}` });
@@ -769,8 +788,12 @@ export function diagnose({ command, nodeVersion = process.versions.node } = {}) 
   report.openclaw = { version, supported: supportedOpenClawVersion(version), launch: v.launch };
   if (!version) { report.status = 'CLI_UNAVAILABLE'; report.next = 'Run the installer from the host environment; set ECHO_OPENCLAW_BIN to the actual CLI path if needed. Run preflight for the original local error.'; return report; }
   if (v.launch?.packageRoot) {
-    const manual = path.join(v.launch.packageRoot, 'plugins', ECHO4_PLUGIN_ID);
-    if (fs.existsSync(manual)) report.warnings.push({ code: 'UNMANAGED_PLUGIN_COPY', path: manual });
+    const unmanaged = findUnmanagedPackageCopies(v.launch.packageRoot);
+    for (const p of unmanaged.passive) report.warnings.push({ code: 'UNMANAGED_PLUGIN_COPY', path: p });
+    for (const p of unmanaged.shadowing) report.warnings.push({ code: 'SHADOWED_BUNDLED_EXTENSIONS_COPY', path: p });
+    if (unmanaged.shadowing.length) {
+      report.checks.push({ id: 'unmanaged-bundled-copy', ok: false, paths: unmanaged.shadowing, message: `Remove unmanaged echo-claw directory from OpenClaw bundled extensions (${unmanaged.shadowing.join(', ')})` });
+    }
     const sdk = checkLocalSdk(ROOT, v.launch.packageRoot);
     report.localSdk = { status: sdk.status, ok: sdk.ok, peer: sdk.peer };
   }
@@ -817,7 +840,7 @@ export function doctor(options = {}) {
   const passed = (id) => report.checks.find((check) => check.id === id)?.ok;
   let status = 'BLOCKED';
   let training;
-  if (!report.node.supported || !report.openclaw.supported || !passed('config-validate') || report.plugin?.registered == null) {
+  if (!report.node.supported || !report.openclaw.supported || !passed('config-validate') || report.plugin?.registered == null || passed('unmanaged-bundled-copy') === false) {
     return { ...report, status, diagnosticStatus: report.status };
   }
   if (!report.plugin.registered) status = 'READY_TO_INSTALL';

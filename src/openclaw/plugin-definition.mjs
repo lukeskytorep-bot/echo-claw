@@ -162,8 +162,8 @@ export function createEchoPluginDefinition() {
     },
     register(api) {
       const mode = api.registrationMode;
-      if (!mode || ['cli-metadata', 'discovery', 'full'].includes(mode)) registerEchoCli(api);
-      if (mode && !['full', 'tool-discovery'].includes(mode)) return;
+      if (!mode || ['cli-metadata', 'discovery', 'tool-discovery', 'full'].includes(mode)) registerEchoCli(api);
+      if (mode && !['full', 'discovery', 'tool-discovery'].includes(mode)) return;
       api.registerTool({
         contextVersion: 2,
         create(toolContext) {
@@ -182,8 +182,6 @@ export function createEchoPluginDefinition() {
         },
       }, { name: 'echo_monitor_session', promptGuidance: sessionGuidance('echo_monitor_session') });
 
-      if (api.registrationMode && api.registrationMode !== 'full') return;
-      const a = getAdapter(api);
       api.on('before_prompt_build', (_event, ctx) => {
         if (ctx.sessionKey?.startsWith(`agent:${ctx.agentId}:subagent:echo-reveal-`)) return;
         if (ctx.agentId === (api.pluginConfig?.viewerAgentId ?? 'echo-viewer')) return;
@@ -200,10 +198,12 @@ export function createEchoPluginDefinition() {
           return { appendSystemContext: 'For ECHO-CLAW RV, RCP, RV Lite, or Telepathy: if the required ECHO session tool is unavailable, stop and report the blocker. Never simulate the session from memory. For ECHO setup or full training consult training_setup, or direct the owner to openclaw echo-claw doctor if tool access is unavailable.' };
         }
       });
-      api.on('before_model_request', async (event, ctx) => a.handleBeforeModelRequest(event, ctx), { priority: 1000, timeoutMs: 10000 });
-      api.on('model_call_started', (event, ctx) => { a.handleModelCallStarted(event, ctx); });
-      api.on('model_call_ended', (event, ctx) => { a.handleModelCallEnded(event, ctx); });
-      api.on('gateway_stop', async () => { a.close(); });
+      api.on('before_model_request', async (event, ctx) => getAdapter(api).handleBeforeModelRequest(event, ctx), { priority: 1000, timeoutMs: 10000 });
+      api.on('model_call_started', (event, ctx) => { getAdapter(api).handleModelCallStarted(event, ctx); });
+      api.on('model_call_ended', (event, ctx) => { getAdapter(api).handleModelCallEnded(event, ctx); });
+      api.on('gateway_stop', async () => { adapter?.close(); });
+      if (mode && mode !== 'full') return;
+      getAdapter(api);
       api.logger?.info?.('ECHO-CLAW runtime registered');
     },
   };

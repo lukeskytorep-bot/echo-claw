@@ -97,3 +97,27 @@ test('npm-host end-to-end installer uses host SDK and registers plugin without t
     assert.equal(fs.readFileSync(path.join(manual,'marker'),'utf8'),'manual copy, preserve');
   } finally { if(prior===undefined)delete process.env.FAKE_OPENCLAW_STATE; else process.env.FAKE_OPENCLAW_STATE=prior; }
 });
+
+test('preflight and doctor block fail-closed on rogue copy inside OpenClaw bundled dist/extensions',async t=>{
+  const f=fixture(t), project=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+  fs.copyFileSync(path.join(project,'tests','fixtures','fake-openclaw.mjs'),f.entry);
+  const rogue=path.join(f.root,'dist','extensions','echo-claw');
+  fs.mkdirSync(rogue,{recursive:true});
+  const stateFile=path.join(f.dir,'host-state.json');
+  fs.writeFileSync(stateFile,JSON.stringify({version:'2026.12.1',config:{},installed:false,gateway:true,commands:[]}));
+  const prior=process.env.FAKE_OPENCLAW_STATE; process.env.FAKE_OPENCLAW_STATE=stateFile;
+  try {
+    const { preflight, doctor }=await import(pathToFileURL(path.join(project,'installer','echo4-install.mjs')).href);
+    const command=process.platform==='win32'?path.join(f.dir,'openclaw.cmd'):f.entry;
+    const pf=preflight({command,nodeVersion:'24.22.1'});
+    assert.equal(pf.ok,false);
+    assert.equal(pf.status,'BLOCKED');
+    assert.ok(pf.warnings?.some(w=>w.code==='SHADOWED_BUNDLED_EXTENSIONS_COPY'&&w.path===rogue));
+    assert.ok(pf.checks.some(c=>c.id==='unmanaged-bundled-copy'&&c.ok===false));
+    const doc=doctor({command,nodeVersion:'24.22.1'});
+    assert.equal(doc.ok,false);
+    assert.equal(doc.status,'BLOCKED');
+    assert.ok(doc.warnings?.some(w=>w.code==='SHADOWED_BUNDLED_EXTENSIONS_COPY'&&w.path===rogue));
+  } finally { if(prior===undefined)delete process.env.FAKE_OPENCLAW_STATE; else process.env.FAKE_OPENCLAW_STATE=prior; }
+});
+
