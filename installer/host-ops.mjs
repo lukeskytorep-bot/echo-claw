@@ -326,9 +326,10 @@ export function assertRuntimeRegistration(report, { requireGatewayRuntime = fals
   }
 
   const gateway = report.gatewayRuntime;
-  const gatewayLoaded = gateway != null && String(gateway.status ?? '').toLowerCase() === 'loaded';
+  const gatewayState = gateway?.state ?? gateway?.status;
+  const gatewayLoaded = (gateway?.state === 'active' || (gateway?.state === undefined && gateway?.status === 'loaded')) && !gateway?.error;
   if (gateway != null && !gatewayLoaded) {
-    const e = new Error(`Gateway runtime reports echo-claw as ${gateway.status ?? 'unknown'}, not loaded`);
+    const e = new Error(`Gateway runtime reports echo-claw as ${gatewayState ?? 'unknown'}${gateway.error ? ': ' + gateway.error : ''}`);
     e.code = 'RUNTIME_REGISTRATION_INCOMPLETE'; e.report = report; throw e;
   }
   if (requireGatewayRuntime && !gatewayLoaded) {

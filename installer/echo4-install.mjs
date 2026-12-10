@@ -428,8 +428,9 @@ export function buildPlan({ command, advisorAgentId, monitorWorkspace = DEFAULT_
 }
 
 function snapshotConfig(command) {
+  const read = createCachedConfigReader({ command });
   const out = {};
-  for (const p of CONFIG_PATHS) out[p] = readConfigPath(p, { command });
+  for (const p of CONFIG_PATHS) out[p] = read(p);
   return out;
 }
 
@@ -538,15 +539,15 @@ function restoreWorkspace(changes = [], { forceUserChanges = false } = {}) {
   return { errors, conflicts: [] };
 }
 
-function addOwnerTool(command, write) {
-  const policy = ownerToolPolicy(readConfigPath('agents.entries.main.tools', { command }).value);
+function addOwnerTool(command, write, read = (p) => readConfigPath(p, { command })) {
+  const policy = ownerToolPolicy(read('agents.entries.main.tools').value);
   if (policy.blocked) throw Object.assign(new Error('Owner tool policy blocks echo_owner_session'), { code: 'OWNER_TOOL_POLICY_BLOCKED' });
-  const allow = readConfigPath('agents.entries.main.tools.allow', { command });
+  const allow = read('agents.entries.main.tools.allow');
   if (allow.exists && Array.isArray(allow.value)) {
     if (!allow.value.includes('echo_owner_session')) write('agents.entries.main.tools.allow', [...allow.value, 'echo_owner_session']);
     return { path: 'agents.entries.main.tools.allow', mode: 'allow' };
   }
-  const also = readConfigPath('agents.entries.main.tools.alsoAllow', { command });
+  const also = read('agents.entries.main.tools.alsoAllow');
   const next = Array.isArray(also.value) ? [...also.value] : [];
   if (!next.includes('echo_owner_session')) write('agents.entries.main.tools.alsoAllow', [...next, 'echo_owner_session']);
   return { path: 'agents.entries.main.tools.alsoAllow', mode: 'alsoAllow' };
@@ -619,7 +620,7 @@ function rollbackCore({ tx, command, forceUserChanges = false, transactionDir, a
   return result;
 }
 
-export function install({ command, advisorAgentId, source = 'local-link', gitRef = null, deferReload = false, forceConflicts = false, acceptCapabilities = false, transactionRoot = null, dataDir = DEFAULT_DATA_DIR, monitorWorkspace = DEFAULT_MONITOR_WORKSPACE, viewerWorkspace = DEFAULT_VIEWER_WORKSPACE, nodeVersion = process.versions.node } = {}) {
+export function install({ command, advisorAgentId, source = 'local-link', gitRef = null, singleLocalOwner = false, deferReload = false, forceConflicts = false, acceptCapabilities = false, transactionRoot = null, dataDir = DEFAULT_DATA_DIR, monitorWorkspace = DEFAULT_MONITOR_WORKSPACE, viewerWorkspace = DEFAULT_VIEWER_WORKSPACE, nodeVersion = process.versions.node } = {}) {
   if (!['local-link', 'git', 'setup'].includes(source)) { const e = new Error(`unsupported install source: ${source}`); e.code = 'UNSUPPORTED_INSTALL_SOURCE'; throw e; }
   if (source === 'git' && !gitRef) { const e = new Error('git installation requires an explicit --git-ref (prefer a commit SHA)'); e.code = 'GIT_REF_REQUIRED'; throw e; }
   if (!acceptCapabilities) { const e = new Error('ECHO-CLAW declares plugin capabilities. Review openclaw.plugin.json and rerun with --accept-capabilities.'); e.code = 'CAPABILITY_CONSENT_REQUIRED'; e.details = { contracts: JSON.parse(fs.readFileSync(path.join(ROOT, 'openclaw.plugin.json'), 'utf8')).contracts ?? {} }; throw e; }
@@ -680,15 +681,12 @@ export function install({ command, advisorAgentId, source = 'local-link', gitRef
       );
     }
     tx.workspaceChanges.push(...monitorPlan, ...viewerPlan); tx.phase = 'WORKSPACE_PLANNED'; writeJson(txFile, tx);
+    const readBeforePatch = createCachedConfigReader({ command });
     const patch = {};
     let changed = false;
     const setIfChanged = (key, value) => {
-      const current = readConfigPath(key, { command });
+      const current = readBeforePatch(key);
       if (current.exists && sameValue(current.value, value)) return;
-      if (source !== 'setup') {
-        setConfigPath(key, value, { command });
-        return;
-      }
       const segments = key.split('.');
       const parent = segments.slice(0, -1).reduce((object, segment) => object[segment] ??= {}, patch);
       parent[segments.at(-1)] = value;
@@ -696,6 +694,7 @@ export function install({ command, advisorAgentId, source = 'local-link', gitRef
     };
     setIfChanged('plugins.entries.echo-claw.config.dataDir', dataDir);
     setIfChanged('plugins.entries.echo-claw.config.ownerAgentId', 'main');
+    if (singleLocalOwner === true) setIfChanged('plugins.entries.echo-claw.config.singleLocalOwner', true);
     setIfChanged('plugins.entries.echo-claw.config.monitorAgentId', 'echo-monitor');
     setIfChanged('plugins.entries.echo-claw.config.viewerAgentId', 'echo-viewer');
     setIfChanged('plugins.entries.echo-claw.hooks.allowModelRequest', true);
@@ -716,7 +715,7 @@ export function install({ command, advisorAgentId, source = 'local-link', gitRef
     setIfChanged('agents.entries.echo-viewer.workspace', viewerWorkspace);
     setIfChanged('agents.entries.echo-viewer.skills', []);
     setIfChanged('agents.entries.echo-viewer.tools.deny', ['*']);
-    tx.ownerToolPolicy = addOwnerTool(command, setIfChanged);
+    tx.ownerToolPolicy = addOwnerTool(command, setIfChanged, readBeforePatch);
     if (changed) {
       const patchFile = path.join(txDir, 'setup-patch.json');
       writeJson(patchFile, patch);
@@ -773,7 +772,24 @@ export function rollbackTransaction({ command, transactionDir, forceUserChanges 
   return result;
 }
 
-export function diagnose({ command, nodeVersion = process.versions.node } = {}) {
+function createCachedConfigReader(opts = {}) {
+  const roots = new Map();
+  return (configPath) => {
+    const [top, ...rest] = configPath.split('.');
+    if (!roots.has(top)) roots.set(top, readConfigPath(top, opts));
+    const rootEntry = roots.get(top);
+    if (!rootEntry.exists) return { exists: false, value: undefined };
+    let cur = rootEntry.value;
+    for (const part of rest) {
+      if (!cur || typeof cur !== 'object' || !(part in cur)) return { exists: false, value: undefined };
+      cur = cur[part];
+    }
+    return { exists: true, value: cur };
+  };
+}
+
+export function diagnose({ command, nodeVersion = process.versions.node, _readCached } = {}) {
+  const readCached = _readCached ?? createCachedConfigReader({ command });
   const report = { ok: false, candidate: JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version,
     environment: { platform: process.platform, wsl: process.platform === 'linux' && !!(process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP) },
     node: { version: nodeVersion, supported: supportedNodeVersion(nodeVersion) }, checks: [], warnings: [],
@@ -794,8 +810,12 @@ export function diagnose({ command, nodeVersion = process.versions.node } = {}) 
     if (unmanaged.shadowing.length) {
       report.checks.push({ id: 'unmanaged-bundled-copy', ok: false, paths: unmanaged.shadowing, message: `Remove unmanaged echo-claw directory from OpenClaw bundled extensions (${unmanaged.shadowing.join(', ')})` });
     }
-    const sdk = checkLocalSdk(ROOT, v.launch.packageRoot);
-    report.localSdk = { status: sdk.status, ok: sdk.ok, peer: sdk.peer };
+    if (/[\\/]plugin-captures[\\/]/u.test(ROOT)) {
+      report.localSdk = { status: 'HOST_CAPTURED_RUNTIME', ok: true, peer: null };
+    } else {
+      const sdk = checkLocalSdk(ROOT, v.launch.packageRoot);
+      report.localSdk = { status: sdk.status, ok: sdk.ok, peer: sdk.peer };
+    }
   }
   const cfg = probe('config-file', ['config', 'file']);
   if (cfg.status === 0) report.configFile = cfg.stdout.trim();
@@ -810,13 +830,20 @@ export function diagnose({ command, nodeVersion = process.versions.node } = {}) 
   if (inspect.status === 0) {
     try {
       const inspection = parseJsonOutput(inspect, 'runtime inspect');
-      report.gatewayRuntime = inspection.gatewayRuntime?.status ?? null;
+      report.gatewayRuntime = inspection.gatewayRuntime?.state ?? inspection.gatewayRuntime?.status ?? null;
       if (report.gatewayRuntime === null) report.cliRuntimeVerified = assertRuntimeRegistration(inspection).ok;
       runtime = assertRuntimeRegistration(inspection, { requireGatewayRuntime: true });
     }
-    catch (e) { report.runtimeError = { code: e.code ?? 'RUNTIME_INSPECT_ERROR', missing: e.missing ?? [] }; }
+    catch (e) {
+      report.runtimeError = { code: e.code ?? 'RUNTIME_INSPECT_ERROR', message: e.message, missing: e.missing ?? [] };
+    }
   }
   report.runtime = runtime;
+  try {
+    report.singleLocalOwner = readCached('plugins.entries.echo-claw.config.singleLocalOwner').value === true;
+  } catch {
+    report.singleLocalOwner = null;
+  }
   const checks = [
     ['plugins.entries.echo-claw.config.ownerAgentId', v => v === 'main'],
     ['plugins.entries.echo-claw.config.monitorAgentId', v => v === 'echo-monitor'],
@@ -827,7 +854,7 @@ export function diagnose({ command, nodeVersion = process.versions.node } = {}) 
     ['agents.entries.main.tools', v => ownerToolPolicy(v).ok],
   ];
   for (const [p, verify] of checks) {
-    try { const got = readConfigPath(p, { command }); report.checks.push({ id: `policy:${p}`, ok: got.exists && !!verify(got.value) }); }
+    try { const got = readCached(p); report.checks.push({ id: `policy:${p}`, ok: got.exists && !!verify(got.value) }); }
     catch (e) { report.checks.push({ id: `policy:${p}`, ok: false, errorCode: e.code ?? 'CONFIG_ERROR' }); }
   }
   report.ok = report.node.supported && report.openclaw.supported && cv.status === 0 && gw.status === 0 && !!report.plugin.registered && !!runtime?.ok && report.checks.every(c => c.ok);
@@ -836,7 +863,8 @@ export function diagnose({ command, nodeVersion = process.versions.node } = {}) 
 }
 
 export function doctor(options = {}) {
-  const report = diagnose(options);
+  const readCached = createCachedConfigReader(options);
+  const report = diagnose({ ...options, _readCached: readCached });
   const passed = (id) => report.checks.find((check) => check.id === id)?.ok;
   let status = 'BLOCKED';
   let training;
@@ -850,8 +878,8 @@ export function doctor(options = {}) {
       const prefix = `agents.entries.echo-${role}`;
       const check = { id: `workspace:${role}`, ok: false };
       try {
-        const workspace = readConfigPath(`${prefix}.workspace`, options).value;
-        const skills = readConfigPath(`${prefix}.skills`, options).value;
+        const workspace = readCached(`${prefix}.workspace`).value;
+        const skills = readCached(`${prefix}.skills`).value;
         if (typeof workspace === 'string' && workspace.trim()) {
           const dir = physicalWorkspace(workspace);
           workspaces[role] = dir;
@@ -865,8 +893,8 @@ export function doctor(options = {}) {
     }
     try {
       training = roleSummary({ command: options.command, checkAuth: true,
-        advisorAgentId: readConfigPath('plugins.entries.echo-claw.config.advisorAgentId', options).value,
-        dataDir: readConfigPath('plugins.entries.echo-claw.config.dataDir', options).value ?? DEFAULT_DATA_DIR,
+        advisorAgentId: readCached('plugins.entries.echo-claw.config.advisorAgentId').value,
+        dataDir: readCached('plugins.entries.echo-claw.config.dataDir').value ?? DEFAULT_DATA_DIR,
         monitorWorkspace: workspaces.monitor ?? DEFAULT_MONITOR_WORKSPACE,
         viewerWorkspace: workspaces.viewer ?? DEFAULT_VIEWER_WORKSPACE,
       });
@@ -885,7 +913,7 @@ export function doctor(options = {}) {
 }
 
 function usage() {
-  return `ECHO-4 installer\n\nCommands:\n  preflight [--source local-link|managed] [--require-gateway] [--json]\n  plan [--json]\n  diagnose [--json]\n  doctor | status [--json]\n  setup --accept-capabilities [--advisor-agent <id>] [--defer-reload] [--json]\n  install [--source local-link|git] [--git-ref <ref>] [--advisor-agent <id>] --accept-capabilities [--force-conflicts] [--json]\n  rollback --transaction <dir> [--force-user-changes] [--json]\n\nEnvironment:\n  ECHO_OPENCLAW_BIN  override OpenClaw executable (used by tests too)\n`;
+  return `ECHO-4 installer\n\nCommands:\n  preflight [--source local-link|managed] [--require-gateway] [--json]\n  plan [--json]\n  diagnose [--json]\n  doctor | status [--json]\n  setup --accept-capabilities [--advisor-agent <id>] [--single-local-owner] [--defer-reload] [--json]\n  install [--source local-link|git] [--git-ref <ref>] [--advisor-agent <id>] [--single-local-owner] --accept-capabilities [--force-conflicts] [--json]\n  rollback --transaction <dir> [--force-user-changes] [--json]\n\nEnvironment:\n  ECHO_OPENCLAW_BIN  override OpenClaw executable (used by tests too)\n`;
 }
 
 async function main() {
@@ -899,8 +927,8 @@ async function main() {
   else if (action === 'diagnose') result = diagnose({ command });
   else if (action === 'doctor' || action === 'status') result = doctor({ command });
   else if (action === 'setup') {
-    result = setup({ command, advisorAgentId, deferReload: has(args, '--defer-reload'), acceptCapabilities: has(args, '--accept-capabilities'), forceConflicts: has(args, '--force-conflicts') });
-  } else if (action === 'install') result = install({ command, advisorAgentId, source: argValue(args, '--source', 'local-link'), gitRef: argValue(args, '--git-ref', null), deferReload: has(args, '--defer-reload'), forceConflicts: has(args, '--force-conflicts'), acceptCapabilities: has(args, '--accept-capabilities') });
+    result = setup({ command, advisorAgentId, singleLocalOwner: has(args, '--single-local-owner'), deferReload: has(args, '--defer-reload'), acceptCapabilities: has(args, '--accept-capabilities'), forceConflicts: has(args, '--force-conflicts') });
+  } else if (action === 'install') result = install({ command, advisorAgentId, source: argValue(args, '--source', 'local-link'), gitRef: argValue(args, '--git-ref', null), singleLocalOwner: has(args, '--single-local-owner'), deferReload: has(args, '--defer-reload'), forceConflicts: has(args, '--force-conflicts'), acceptCapabilities: has(args, '--accept-capabilities') });
   else if (action === 'rollback') result = rollbackTransaction({ command, transactionDir: argValue(args, '--transaction'), forceUserChanges: has(args, '--force-user-changes') });
   else throw new Error(`unknown action ${action}`);
   if (has(args, '--json')) jsonPrint(result); else process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

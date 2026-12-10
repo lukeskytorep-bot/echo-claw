@@ -37,6 +37,21 @@ export const ECHO_OPENCLAW_COMPAT = Object.freeze({
   unsupported_transport_policy: 'fail-closed if no ECHO physical receipt is produced',
 });
 
+export function resolveHostRequesterPrincipal(toolCtx, singleLocalOwner = false) {
+  if (typeof toolCtx?.requesterSenderId === 'string' && toolCtx.requesterSenderId.trim()) return toolCtx.requesterSenderId.trim();
+  if (
+    singleLocalOwner === true &&
+    toolCtx?.senderIsOwner === true &&
+    typeof toolCtx?.assertInvocationCurrent === 'function' &&
+    typeof toolCtx?.sessionKey === 'string' &&
+    toolCtx.sessionKey.trim() &&
+    (!toolCtx?.messageChannel || toolCtx.messageChannel === 'webchat')
+  ) {
+    return 'local-owner';
+  }
+  return null;
+}
+
 export class EchoOpenClawAdapter {
   constructor({ api, config = {}, coreDbPath = null, integrationDbPath = null, waitTimeoutMs = 60000 } = {}) {
     if (!api?.runtime?.subagent || !api?.runtime?.system) throw new EchoError('OPENCLAW_RUNTIME_REQUIRED', 'OpenClaw subagent and system runtime helpers are required');
@@ -60,13 +75,15 @@ export class EchoOpenClawAdapter {
   close() { this.store.close(); this.core.close(); }
 
   ownerContext(toolCtx) {
-    if (toolCtx?.agentId === this.config.advisorAgentId || toolCtx?.senderIsOwner !== true || !toolCtx?.requesterSenderId || toolCtx?.agentId !== this.config.ownerAgentId) throw new EchoError('OWNER_CONTEXT_REQUIRED', 'host-verified owner sender on the configured owner-facing agent is required');
-    return this.authority.fromHostFacts({ actorKind: 'owner', principalId: toolCtx.requesterSenderId, requesterPrincipalId: toolCtx.requesterSenderId, agentId: toolCtx.agentId, sessionKey: toolCtx.sessionKey, sessionId: toolCtx.sessionId, runId: toolCtx.runId });
+    const principal = resolveHostRequesterPrincipal(toolCtx, this.config.singleLocalOwner);
+    if (toolCtx?.agentId === this.config.advisorAgentId || toolCtx?.senderIsOwner !== true || !principal || toolCtx?.agentId !== this.config.ownerAgentId) throw new EchoError('OWNER_CONTEXT_REQUIRED', 'host-verified owner sender on the configured owner-facing agent is required');
+    return this.authority.fromHostFacts({ actorKind: 'owner', principalId: principal, requesterPrincipalId: principal, agentId: toolCtx.agentId, sessionKey: toolCtx.sessionKey, sessionId: toolCtx.sessionId, runId: toolCtx.runId });
   }
 
   monitorContext(toolCtx) {
-    if (toolCtx?.agentId === this.config.advisorAgentId || toolCtx?.agentId !== this.config.monitorAgentId || !toolCtx?.requesterSenderId) throw new EchoError('MONITOR_CONTEXT_REQUIRED', 'configured Monitor plus host-trusted requester identity required');
-    return this.authority.fromHostFacts({ actorKind: 'agent', agentId: toolCtx.agentId, requesterPrincipalId: toolCtx.requesterSenderId, sessionKey: toolCtx.sessionKey, sessionId: toolCtx.sessionId, runId: toolCtx.runId });
+    const principal = resolveHostRequesterPrincipal(toolCtx, this.config.singleLocalOwner);
+    if (toolCtx?.agentId === this.config.advisorAgentId || toolCtx?.agentId !== this.config.monitorAgentId || !principal) throw new EchoError('MONITOR_CONTEXT_REQUIRED', 'configured Monitor plus host-trusted requester identity required');
+    return this.authority.fromHostFacts({ actorKind: 'agent', agentId: toolCtx.agentId, requesterPrincipalId: principal, sessionKey: toolCtx.sessionKey, sessionId: toolCtx.sessionId, runId: toolCtx.runId });
   }
 
   coreContext(ownerPrincipalId) {

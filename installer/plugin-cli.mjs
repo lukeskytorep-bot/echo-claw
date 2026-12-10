@@ -10,6 +10,7 @@ export function registerEchoCli(api) {
       .description('Configure the installed plugin and its RV agents')
       .option('--accept-capabilities', 'Confirm reviewed ECHO-CLAW configuration and capabilities')
       .option('--advisor-agent <id>', 'Use an existing, separate OpenClaw agent as Advisor')
+      .option('--single-local-owner', 'Use a single local owner identity for authenticated WebChat and CLI turns without a sender ID')
       .option('--defer-reload', 'Leave reload to OpenClaw after the active agent turn')
       .option('--json', 'Output JSON')
       .action((options) => output(setup({ ...options, advisorAgentId: options.advisorAgent })));

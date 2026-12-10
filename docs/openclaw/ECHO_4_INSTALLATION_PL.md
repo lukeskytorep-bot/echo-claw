@@ -16,7 +16,9 @@ Alternatywą jest `openclaw plugins install "git:github.com/lukeskytorep-bot/ech
 
 ## Instalacja przez agenta OpenClaw
 
-Poleć agentowi zainstalować ECHO-CLAW z zatwierdzonego pakietu albo przypiętego commita GitHuba. Agent korzysta z mechanizmu instalacji OpenClaw i wykorzystuje wcześniej przyznane zgody. Zachowuje zatwierdzenia, których nadal wymaga host. Po instalacji uruchamia `openclaw echo-claw setup --accept-capabilities --defer-reload --json`.
+Poleć agentowi zainstalować ECHO-CLAW z zatwierdzonego pakietu albo przypiętego commita GitHuba. Agent korzysta z mechanizmu instalacji OpenClaw i wykorzystuje wcześniej przyznane zgody. Przy aktualizacji porównuje zapisany commit instalacji z żądanym commitem. Jeśli różnią się, instaluje wskazany ref podanym wyżej poleceniem Git. Zachowuje zatwierdzenia, których nadal wymaga host. Po instalacji uruchamia `openclaw echo-claw setup --accept-capabilities --defer-reload --json`.
+
+Jeśli jesteś jedynym właścicielem profilu OpenClaw i używasz lokalnego WebChatu lub CLI bez identyfikatora nadawcy, dodaj do polecenia setup opcję `--single-local-owner`. Takie tury korzystają ze wspólnej tożsamości ECHO-CLAW `local-owner` między rozmowami. Na współdzielonym profilu zostaw tę opcję wyłączoną.
 
 Przy `RELOAD_PENDING` agent korzysta z natywnego narzędzia `plugins` z akcją `reloadAndResume` i `pluginId: "echo-claw"`, jeśli host udostępnia tę akcję w danej rozmowie. W przeciwnym razie kończy turę ze statusem `RELOAD_PENDING`. Operator może wtedy przeładować plugin z osobnego terminala poleceniem `openclaw plugins reload echo-claw --wait --json`. Po przeładowaniu uruchom Doctor. Pierwszą sesję RV rozpocznij w następnej turze po potwierdzeniu `READY`.
 

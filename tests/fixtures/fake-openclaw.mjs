@@ -59,7 +59,7 @@ if (args[0]==='plugins' && args[1]==='uninstall'){ state.installed=false; unsetP
 if (args[0]==='plugins' && args[1]==='reload'){ if(!state.installed){ console.error('not installed'); done(1); } out({ok:true}); done(); }
 if (args[0]==='plugins' && args[1]==='inspect'){
   if(!state.installed){ console.error('not installed'); done(1); }
-  out({plugin:{id:'echo-claw',status:'enabled',toolNames:['echo_owner_session','echo_monitor_session']},inspectionScope:'cli',imported:true,typedHooks:[{name:'before_model_request'},{name:'model_call_started'},{name:'model_call_ended'},{name:'gateway_stop'}],gatewayRuntime:state.gateway===false||state.gatewayRuntimeMissing===true?null:{status:'loaded'},diagnostics:[]}); done();
+  out({plugin:{id:'echo-claw',status:'enabled',toolNames:['echo_owner_session','echo_monitor_session']},inspectionScope:'cli',imported:true,typedHooks:[{name:'before_model_request'},{name:'model_call_started'},{name:'model_call_ended'},{name:'gateway_stop'}],gatewayRuntime:state.gateway===false||state.gatewayRuntimeMissing===true?null:{state:'active'},diagnostics:[]}); done();
 }
 if (args[0]==='gateway' && args[1]==='status'){ if(state.gateway===false){ console.error('gateway unavailable'); done(1); } out('Gateway OK RPC ready'); done(); }
 console.error(`unsupported fake command: ${key}`); done(2);

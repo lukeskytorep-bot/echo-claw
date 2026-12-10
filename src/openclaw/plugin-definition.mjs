@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { registerEchoCli } from '../../installer/plugin-cli.mjs';
-import { EchoOpenClawAdapter } from './adapter.mjs';
+import { EchoOpenClawAdapter, resolveHostRequesterPrincipal } from './adapter.mjs';
 import { EchoError } from '../errors.mjs';
 import { monitorCheckpointPrompt, monitorT8Prompt } from './monitor-guidance.mjs';
 import { ADVISOR_LIBRARY_DIRECTORY, ADVISOR_LIBRARY_INDEX, MONITOR_REFERENCE_FILES, MONITOR_DESCRIPTOR_FILE } from '../../installer/host-ops.mjs';
@@ -154,6 +154,7 @@ export function createEchoPluginDefinition() {
       type: 'object', additionalProperties: false,
       properties: {
         dataDir: { type: 'string' },
+        singleLocalOwner: { type: 'boolean', default: false },
         ownerAgentId: { type: 'string', default: 'main' },
         monitorAgentId: { type: 'string', default: 'echo-monitor' },
         viewerAgentId: { type: 'string', default: 'echo-viewer' },
@@ -167,7 +168,7 @@ export function createEchoPluginDefinition() {
       api.registerTool({
         contextVersion: 2,
         create(toolContext) {
-          if (toolContext.agentId === api.pluginConfig?.advisorAgentId || toolContext.senderIsOwner !== true || !toolContext.requesterSenderId || toolContext.agentId !== (api.pluginConfig?.ownerAgentId ?? 'main')) return null;
+          if (toolContext.agentId === api.pluginConfig?.advisorAgentId || toolContext.senderIsOwner !== true || !resolveHostRequesterPrincipal(toolContext, api.pluginConfig?.singleLocalOwner) || toolContext.agentId !== (api.pluginConfig?.ownerAgentId ?? 'main')) return null;
           const a = getAdapter(api);
           return createConcreteTool({ name: 'echo_owner_session', description: 'Create and conduct blind Remote Viewing (RV), RCP, RV Lite, and Telepathy sessions as the OpenClaw-verified owner.', adapter: a, coreContextFactory: (tc) => a.ownerContext(tc), toolContext });
         },
@@ -176,7 +177,7 @@ export function createEchoPluginDefinition() {
       api.registerTool({
         contextVersion: 2,
         create(toolContext) {
-          if (toolContext.agentId === api.pluginConfig?.advisorAgentId || toolContext.agentId !== (api.pluginConfig?.monitorAgentId ?? 'echo-monitor') || !toolContext.requesterSenderId) return null;
+          if (toolContext.agentId === api.pluginConfig?.advisorAgentId || toolContext.agentId !== (api.pluginConfig?.monitorAgentId ?? 'echo-monitor') || !resolveHostRequesterPrincipal(toolContext, api.pluginConfig?.singleLocalOwner)) return null;
           const a = getAdapter(api);
           return createConcreteTool({ name: 'echo_monitor_session', description: 'Conduct ECHO-CLAW sessions as the configured blind AI Monitor for the host-trusted requester. Core owner binding and conductor mode remain authoritative.', adapter: a, coreContextFactory: (tc) => a.monitorContext(tc), toolContext, references: monitorReferences });
         },

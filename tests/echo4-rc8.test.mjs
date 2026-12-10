@@ -121,7 +121,7 @@ test('managed setup is repeatable, defers reload and rolls back without uninstal
   assert.equal(fs.readFileSync(personalNote, 'utf8'), 'Monitor notebook');
 });
 
-test('OpenClaw 2026.12.1 reports plugin import inside its runtime record', () => {
+test('OpenClaw 2026.12.1 reports plugin import inside its runtime record and active gateway state', (t) => {
   const report = {
     plugin: {
       id: 'echo-claw', status: 'loaded', imported: true,
@@ -133,10 +133,45 @@ test('OpenClaw 2026.12.1 reports plugin import inside its runtime record', () =>
     diagnostics: [],
   };
   assert.equal(assertRuntimeRegistration(report, { requireGatewayRuntime: true }).ok, true);
+  assert.equal(assertRuntimeRegistration({ ...report, gatewayRuntime: { state: 'active' } }, { requireGatewayRuntime: true }).ok, true);
+  assert.throws(() => assertRuntimeRegistration({ ...report, gatewayRuntime: { state: 'service-failed' } }, { requireGatewayRuntime: true }),
+    { code: 'RUNTIME_REGISTRATION_INCOMPLETE', message: /service-failed/ });
+  assert.throws(() => assertRuntimeRegistration({ ...report, gatewayRuntime: { state: 'unloaded' } }, { requireGatewayRuntime: true }),
+    { code: 'RUNTIME_REGISTRATION_INCOMPLETE' });
+  assert.throws(() => assertRuntimeRegistration({ ...report, gatewayRuntime: { state: 'active', error: 'init boom' } }, { requireGatewayRuntime: true }),
+    { code: 'RUNTIME_REGISTRATION_INCOMPLETE' });
   assert.throws(() => assertRuntimeRegistration({ ...report, plugin: { ...report.plugin, status: 'error' } }),
     { code: 'RUNTIME_REGISTRATION_INCOMPLETE' });
   assert.throws(() => assertRuntimeRegistration({ ...report, gatewayRuntime: null }, { requireGatewayRuntime: true }),
     { code: 'RUNTIME_REGISTRATION_INCOMPLETE' });
+
+  const dir = temp(t);
+  const stateFile = path.join(dir, 'active-gateway-state.json');
+  fs.writeFileSync(stateFile, JSON.stringify({ installed: true, pluginVersion: '0.4.0-rc.8', config: {} }));
+  const saved = process.env.FAKE_OPENCLAW_STATE;
+  process.env.FAKE_OPENCLAW_STATE = stateFile;
+  t.after(() => {
+    if (saved === undefined) delete process.env.FAKE_OPENCLAW_STATE;
+    else process.env.FAKE_OPENCLAW_STATE = saved;
+  });
+  const opts = {
+    command: fake, nodeVersion: '24.22.1', acceptCapabilities: true, singleLocalOwner: true,
+    transactionRoot: path.join(dir, 'tx'), monitorWorkspace: path.join(dir, 'm'),
+    viewerWorkspace: path.join(dir, 'v'), dataDir: path.join(dir, 'data'),
+  };
+  assert.equal(setup(opts).readiness, 'GATEWAY_LOADED_SELF_TEST_REQUIRED');
+  const beforeDoctor = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  beforeDoctor.commands = [];
+  fs.writeFileSync(stateFile, JSON.stringify(beforeDoctor));
+  const doc = doctor(opts);
+  assert.equal(doc.ok, true);
+  assert.equal(doc.status, 'READY');
+  assert.equal(doc.gatewayRuntime, 'active');
+  assert.equal(doc.singleLocalOwner, true);
+  const configGets = JSON.parse(fs.readFileSync(stateFile, 'utf8')).commands
+    .filter((cmd) => cmd[0] === 'config' && cmd[1] === 'get')
+    .map((cmd) => cmd[2]);
+  assert.deepEqual(configGets.sort(), ['agents', 'plugins']);
 });
 
 test('E5-2 provisions the bound Advisor library, repairs missing files and preserves personal memory', (t) => {

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createEchoPluginDefinition } from '../src/openclaw/plugin-definition.mjs';
-import { EchoOpenClawAdapter } from '../src/openclaw/adapter.mjs';
+import { EchoOpenClawAdapter, resolveHostRequesterPrincipal } from '../src/openclaw/adapter.mjs';
 import { EchoOpenClawStore } from '../src/openclaw/integration-store.mjs';
 import { renderViewerPrompt, strictT10SupportVerifier } from '../src/openclaw/prompt-renderer.mjs';
 import { validateResponse } from '../src/response-validator.mjs';
@@ -46,11 +46,11 @@ function viewerReplyFor(message) {
   if (/Step: telepathy\.t10/u.test(message)) return 'calm. [SRC:T1]\nstill. [SRC:T2]\nquiet. [SRC:T3]';
   return 'READY';
 }
-function makeMockApi({ dataDir=tmp(), retryFirstRun=false, doubleSuccessFirstRun=false, skipModelHooks=false, mismatchedEndCallId=false, pendingRuns=false, viewerReply=(message) => viewerReplyFor(message) }={}) {
+function makeMockApi({ dataDir=tmp(), singleLocalOwner=false, retryFirstRun=false, doubleSuccessFirstRun=false, skipModelHooks=false, mismatchedEndCallId=false, pendingRuns=false, viewerReply=(message) => viewerReplyFor(message) }={}) {
   const tools=[]; const hooks=new Map(); const runs=new Map(); const generations=new Map(); const runCalls=[]; let runSeq=0; let providerSends=0;
   const api={
     registrationMode:'full',
-    pluginConfig:{ dataDir, ownerAgentId:'main', monitorAgentId:'echo-monitor', viewerAgentId:'echo-viewer' },
+    pluginConfig:{ dataDir, singleLocalOwner, ownerAgentId:'main', monitorAgentId:'echo-monitor', viewerAgentId:'echo-viewer' },
     logger:{ info() {}, warn() {}, error() {} },
     registerTool(desc,opts){ tools.push({desc,opts}); },
     on(name,handler,opts){ if(!hooks.has(name)) hooks.set(name,[]); hooks.get(name).push({handler,opts}); },
@@ -1216,4 +1216,64 @@ test('E5-6 activity journal projects one owner-only entry per completed session 
   assert.equal(next.entries.length, 2);
   assert.equal(next.next_before_session_id, undefined);
   assert.equal(new Set([...first.entries, ...next.entries].map(e => e.session_id)).size, 22);
+});
+
+test('OpenClaw 2026.12.1 local WebChat and CLI owner turns expose session tools without external requesterSenderId', async (t) => {
+  const dataDir = tmp();
+  const defaultApi = makeMockApi({ dataDir });
+  const api = makeMockApi({ dataDir, singleLocalOwner: true });
+  register(defaultApi);
+  register(api);
+  t.after(async () => {
+    await api._hooks.get('gateway_stop')[0].handler();
+    await defaultApi._hooks.get('gateway_stop')[0].handler();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const webchatOwner = {
+    agentId: 'main',
+    senderIsOwner: true,
+    requesterSenderId: undefined,
+    sessionKey: 'agent:main:main',
+    sessionId: 'webchat-main',
+    runId: 'run-webchat',
+    messageChannel: 'webchat',
+    assertInvocationCurrent() {},
+  };
+  const cliMonitor = {
+    agentId: 'echo-monitor',
+    senderIsOwner: true,
+    requesterSenderId: undefined,
+    sessionKey: 'agent:echo-monitor:main',
+    sessionId: 'cli-monitor',
+    runId: 'run-cli',
+    assertInvocationCurrent() {},
+  };
+  assert.equal(toolFor(defaultApi, 'echo_owner_session', webchatOwner), null);
+  assert.equal(toolFor(defaultApi, 'echo_monitor_session', cliMonitor), null);
+  assert.equal(resolveHostRequesterPrincipal(webchatOwner, true), 'local-owner');
+  assert.equal(resolveHostRequesterPrincipal(cliMonitor, true), 'local-owner');
+  assert.equal(resolveHostRequesterPrincipal({ ...webchatOwner, senderIsOwner: false }, true), null);
+  assert.equal(resolveHostRequesterPrincipal({ ...webchatOwner, messageChannel: 'telegram' }, true), null);
+  assert.equal(resolveHostRequesterPrincipal({ agentId: 'main', senderIsOwner: true }, true), null);
+
+  const owner = toolFor(api, 'echo_owner_session', webchatOwner);
+  assert.ok(owner);
+  const setupInfo = await call(owner, { action: 'training_setup' });
+  assert.equal(setupInfo.advisor_agent_id, null);
+
+  const created = await call(owner, createParams({ conductor_mode: 'ai_monitor' }));
+  assert.ok(created.session_id);
+
+  const monitor = toolFor(api, 'echo_monitor_session', cliMonitor);
+  assert.ok(monitor);
+  const status = await call(monitor, { action: 'status', session_id: created.session_id });
+  assert.equal(status.session_id, created.session_id);
+
+  const externalOther = toolFor(api, 'echo_owner_session', ownerCtx('other-external-owner'));
+  assert.equal((await call(externalOther, { action: 'status', session_id: created.session_id })).error.code, 'FORBIDDEN_SESSION_OWNER');
+  assert.equal(toolFor(api, 'echo_owner_session', { ...webchatOwner, senderIsOwner: false }), null);
+  assert.equal(toolFor(api, 'echo_monitor_session', { ...cliMonitor, senderIsOwner: false }), null);
+  assert.equal(toolFor(api, 'echo_owner_session', { ...webchatOwner, messageChannel: 'telegram' }), null);
+  assert.equal(toolFor(api, 'echo_monitor_session', { ...cliMonitor, messageChannel: 'telegram' }), null);
 });

@@ -26,6 +26,11 @@
         "type": "string",
         "description": "Durable ECHO-CLAW runtime data directory."
       },
+      "singleLocalOwner": {
+        "type": "boolean",
+        "default": false,
+        "description": "Allow authenticated WebChat and CLI owner turns without a sender ID on a single-owner OpenClaw profile."
+      },
       "ownerAgentId": {
         "type": "string",
         "default": "main"

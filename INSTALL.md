@@ -22,11 +22,13 @@ Use the host's approval prompts when it requires them. The source confirmation f
 
 ## Instructions for an OpenClaw agent
 
-1. Confirm the requested source and inspect the ECHO-CLAW entry in OpenClaw's inventory. Reuse an existing installation of the same version. Report a different version or unmanaged copy so the owner can decide how to replace it.
+1. Confirm the requested source and inspect the ECHO-CLAW entry in OpenClaw's inventory. Reuse an existing installation when its recorded source matches the requested revision. If the owner requested an update and the existing tracked Git revision differs, install the reviewed ref using the native Git command above. Report any unmanaged copy.
 2. Install the reviewed package or pinned Git ref using OpenClaw's native plugin installation. Respect host execution and capability approvals. Reuse approvals already granted for the same source and capabilities.
 3. Run `openclaw echo-claw setup --accept-capabilities --defer-reload --json` with the applicable capability approval. The setup output can report `RELOAD_PENDING`.
 4. In a Gateway-hosted conversation supporting turn yield, use the native OpenClaw `plugins` tool with `action: "reloadAndResume"` and `pluginId: "echo-claw"`. It lets the host end the turn before applying reload and continue with the result. If the tool or action is unavailable, finish the active turn and report `RELOAD_PENDING`. A terminal operator can then run `openclaw plugins reload echo-claw --wait --json` outside the active conversation.
 5. After reload, run Doctor. Report `READY` only if Doctor confirms runtime registration and a loaded Gateway. The first owner invocation should occur in a fresh turn with refreshed tools.
+
+On a single-owner OpenClaw profile, add `--single-local-owner` to setup if the owner uses local WebChat or CLI without a sender ID. Those turns share the ECHO-CLAW identity `local-owner` across sessions. Leave the option off for shared profiles.
 
 For RV, RCP, RV Lite, and Telepathy, use the session tool for your role and follow its reported state.
 If the tool is unavailable, stop and report the blocker. Never simulate a session from memory.
