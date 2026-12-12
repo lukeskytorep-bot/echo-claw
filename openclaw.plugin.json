@@ -28,8 +28,8 @@
       },
       "singleLocalOwner": {
         "type": "boolean",
-        "default": false,
-        "description": "Allow authenticated WebChat and CLI owner turns without a sender ID on a single-owner OpenClaw profile."
+        "default": true,
+        "description": "Use the shared Gateway owner identity for authenticated WebChat and CLI owner turns without a sender ID. Disable to require individual sender IDs."
       },
       "ownerAgentId": {
         "type": "string",

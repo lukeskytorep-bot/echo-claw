@@ -154,7 +154,7 @@ export function createEchoPluginDefinition() {
       type: 'object', additionalProperties: false,
       properties: {
         dataDir: { type: 'string' },
-        singleLocalOwner: { type: 'boolean', default: false },
+        singleLocalOwner: { type: 'boolean', default: true },
         ownerAgentId: { type: 'string', default: 'main' },
         monitorAgentId: { type: 'string', default: 'echo-monitor' },
         viewerAgentId: { type: 'string', default: 'echo-viewer' },

@@ -26,9 +26,9 @@ Use the host's approval prompts when it requires them. The source confirmation f
 2. Install the reviewed package or pinned Git ref using OpenClaw's native plugin installation. Respect host execution and capability approvals. Reuse approvals already granted for the same source and capabilities.
 3. Run `openclaw echo-claw setup --accept-capabilities --defer-reload --json` with the applicable capability approval. The setup output can report `RELOAD_PENDING`.
 4. In a Gateway-hosted conversation supporting turn yield, use the native OpenClaw `plugins` tool with `action: "reloadAndResume"` and `pluginId: "echo-claw"`. It lets the host end the turn before applying reload and continue with the result. If the tool or action is unavailable, finish the active turn and report `RELOAD_PENDING`. A terminal operator can then run `openclaw plugins reload echo-claw --wait --json` outside the active conversation.
-5. After reload, run Doctor. Report `READY` only if Doctor confirms runtime registration and a loaded Gateway. The first owner invocation should occur in a fresh turn with refreshed tools.
+5. After reload, run Doctor, then call `echo_owner_session` with `action: "training_setup"` in a fresh owner turn. Report installation complete when Doctor returns `READY` and the call succeeds.
 
-On a single-owner OpenClaw profile, add `--single-local-owner` to setup if the owner uses local WebChat or CLI without a sender ID. Those turns share the ECHO-CLAW identity `local-owner` across sessions. Leave the option off for shared profiles.
+Authenticated WebChat and CLI owner turns without a sender ID use the same local owner identity across sessions by default. When OpenClaw supplies individual sender IDs, ECHO-CLAW keeps their sessions separate. A Gateway that requires individual sender IDs can set `plugins.entries.echo-claw.config.singleLocalOwner` to `false`.
 
 For RV, RCP, RV Lite, and Telepathy, use the session tool for your role and follow its reported state.
 If the tool is unavailable, stop and report the blocker. Never simulate a session from memory.

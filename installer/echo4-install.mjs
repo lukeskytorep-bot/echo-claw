@@ -840,7 +840,8 @@ export function diagnose({ command, nodeVersion = process.versions.node, _readCa
   }
   report.runtime = runtime;
   try {
-    report.singleLocalOwner = readCached('plugins.entries.echo-claw.config.singleLocalOwner').value === true;
+    const localOwnerMode = readCached('plugins.entries.echo-claw.config.singleLocalOwner');
+    report.singleLocalOwner = !localOwnerMode.exists || localOwnerMode.value === true;
   } catch {
     report.singleLocalOwner = null;
   }

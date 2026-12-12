@@ -155,12 +155,13 @@ test('OpenClaw 2026.12.1 reports plugin import inside its runtime record and act
     else process.env.FAKE_OPENCLAW_STATE = saved;
   });
   const opts = {
-    command: fake, nodeVersion: '24.22.1', acceptCapabilities: true, singleLocalOwner: true,
+    command: fake, nodeVersion: '24.22.1', acceptCapabilities: true,
     transactionRoot: path.join(dir, 'tx'), monitorWorkspace: path.join(dir, 'm'),
     viewerWorkspace: path.join(dir, 'v'), dataDir: path.join(dir, 'data'),
   };
   assert.equal(setup(opts).readiness, 'GATEWAY_LOADED_SELF_TEST_REQUIRED');
   const beforeDoctor = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  assert.equal(beforeDoctor.config.plugins.entries['echo-claw'].config.singleLocalOwner, undefined);
   beforeDoctor.commands = [];
   fs.writeFileSync(stateFile, JSON.stringify(beforeDoctor));
   const doc = doctor(opts);

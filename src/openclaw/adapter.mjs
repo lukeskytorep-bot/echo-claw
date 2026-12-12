@@ -37,7 +37,7 @@ export const ECHO_OPENCLAW_COMPAT = Object.freeze({
   unsupported_transport_policy: 'fail-closed if no ECHO physical receipt is produced',
 });
 
-export function resolveHostRequesterPrincipal(toolCtx, singleLocalOwner = false) {
+export function resolveHostRequesterPrincipal(toolCtx, singleLocalOwner = true) {
   if (typeof toolCtx?.requesterSenderId === 'string' && toolCtx.requesterSenderId.trim()) return toolCtx.requesterSenderId.trim();
   if (
     singleLocalOwner === true &&
