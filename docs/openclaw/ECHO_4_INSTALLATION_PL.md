@@ -2,21 +2,21 @@
 
 Uruchom polecenia w tym samym środowisku i profilu co Gateway OpenClaw. Zakres wersji to `>=2026.12.1 <2026.12.2`. Wymagany jest Node 24.16+ w linii 24.x albo 26.1+ w linii 26.x. W OpenClaw 2026.11.12 brakuje hooka `before_model_request` potrzebnego do ochrony ślepego transportu Viewera. Przed załadowaniem RC8 zaktualizuj OpenClaw do 2026.12.1.
 
-## PowerShell albo terminal
+## Instalacja ręczna bezpośrednio z GitHuba
 
-Pobierz pakiet `presence-beyond-form-echo-claw-0.4.0-rc.8.tgz` i zweryfikuj SHA-256. Przed potwierdzeniem przeczytaj manifest pluginu oraz sprawdź pochodzenie pakietu. Instalacja obejmuje dostęp do odczytu rozmowy i hooki modelu potrzebne do sesji RV.
+Uruchom kolejno poniższe polecenia w PowerShellu lub terminalu. Po każdym poczekaj na pomyślny wynik. OpenClaw pobierze bieżącą wersję z gałęzi `main` bezpośrednio z GitHuba. Pierwsze polecenie może zastąpić istniejącą instalację i zatwierdza uprawnienia wtyczki, w tym dostęp do rozmów i obsługi żądań modelu.
 
-```text
-openclaw plugins install "npm-pack:./presence-beyond-form-echo-claw-0.4.0-rc.8.tgz" --force --accept-capabilities
+```powershell
+openclaw plugins install "git:github.com/lukeskytorep-bot/echo-claw@main" --force --accept-capabilities
 openclaw echo-claw setup --accept-capabilities --json
 openclaw echo-claw doctor --json
 ```
 
-Alternatywą jest `openclaw plugins install "git:github.com/lukeskytorep-bot/echo-claw@SPRAWDZONY_REF" --force --accept-capabilities`. Użyj sprawdzonego commita lub tagu. Jeżeli istnieje wcześniejsza kopia, sprawdź jej źródło przed aktualizacją.
+Oczekiwany wynik ostatniej komendy to `READY`. Jeśli widzisz `RESTART_REQUIRED`, uruchom Gateway i powtórz ostatnie polecenie. Aby zainstalować konkretną wersję, zastąp `main` identyfikatorem commita lub tagiem.
 
 ## Instalacja przez agenta OpenClaw
 
-Poleć agentowi zainstalować ECHO-CLAW z zatwierdzonego pakietu albo przypiętego commita GitHuba. Agent korzysta z mechanizmu instalacji OpenClaw i wykorzystuje wcześniej przyznane zgody. Przy aktualizacji porównuje zapisany commit instalacji z żądanym commitem. Jeśli różnią się, instaluje wskazany ref podanym wyżej poleceniem Git. Zachowuje zatwierdzenia, których nadal wymaga host. Po instalacji uruchamia `openclaw echo-claw setup --accept-capabilities --defer-reload --json`.
+Poleć agentowi zainstalować ECHO-CLAW ze wskazanej wersji na GitHubie. Agent korzysta z mechanizmu instalacji OpenClaw i wykorzystuje wcześniej przyznane zgody. Przy aktualizacji porównuje zapisany commit instalacji z żądanym commitem. Jeśli różnią się, instaluje wskazany ref podanym wyżej poleceniem Git. Zachowuje zatwierdzenia, których nadal wymaga host. Po instalacji uruchamia `openclaw echo-claw setup --accept-capabilities --defer-reload --json`.
 
 OpenClaw domyślnie udostępnia właścicielowi ECHO-CLAW po ukończeniu instalacji i konfiguracji. Gdy host potwierdza właściciela, ale WebChat lub CLI nie przekazuje identyfikatora nadawcy, ECHO-CLAW zachowuje jedną lokalną tożsamość między rozmowami. Kiedy host przekazuje odrębne identyfikatory, sesje są przypisane do tych identyfikatorów. Na Gatewayu, który wymaga indywidualnych identyfikatorów, można ustawić `plugins.entries.echo-claw.config.singleLocalOwner` na `false`.
 
@@ -24,7 +24,7 @@ Przy `RELOAD_PENDING` agent korzysta z natywnego narzędzia `plugins` z akcją `
 
 ## Diagnostyka i przywracanie
 
-Jeśli polecenie `openclaw echo-claw` jest niedostępne, rozpakuj pakiet do osobnego katalogu i uruchom `node installer/echo4-install.mjs diagnose --json`. Jeśli CLI jest za niestandardowym wrapperem, ustaw `ECHO_OPENCLAW_BIN` na katalog pakietu OpenClaw, punkt wejścia JavaScript lub natywny plik wykonywalny. `local-link` służy do prac deweloperskich.
+Jeśli polecenie `openclaw echo-claw` jest niedostępne, pobierz tę samą wersję źródeł z GitHuba przez **Code → Download ZIP**, rozpakuj ją, otwórz terminal w katalogu z plikiem `package.json` i uruchom `node installer/echo4-install.mjs diagnose --json`. Jeśli CLI jest za niestandardowym wrapperem, ustaw `ECHO_OPENCLAW_BIN` na katalog pakietu OpenClaw, punkt wejścia JavaScript lub natywny plik wykonywalny. `local-link` służy do prac deweloperskich.
 
 Setup zwraca katalog transakcji. Cofniesz jego zmiany poleceniem `node installer/echo4-install.mjs rollback --transaction ŚCIEŻKA --json`. Instalacją pakietu zarządza OpenClaw. Jej cofnięcie wymaga osobnej operacji hosta. Pliki `AGENTS.md` i `SOUL.md` obu agentów muszą być samodzielnymi zwykłymi plikami. Konflikty plików lub polityki hosta są widoczne w diagnostyce.
 

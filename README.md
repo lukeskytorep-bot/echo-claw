@@ -12,9 +12,15 @@ for later review.
 `26.1.0+` on 26.x. Run setup in the same operating system and profile as
 your Gateway, including when you use WSL.
 
-1. Follow the [installation and setup guide](https://github.com/lukeskytorep-bot/echo-claw/blob/main/INSTALL.md) to install a reviewed package or pinned Git revision.
-2. Run `openclaw echo-claw doctor --json` to check Gateway registration and configuration.
-3. In a fresh OpenClaw chat with the configured owner-facing agent, ask to start an **RV Lite Core** session. You can lead it yourself or use the AI Monitor.
+Run these commands one at a time in PowerShell or a terminal. Continue after each command succeeds. OpenClaw downloads the current `main` branch directly from GitHub. The first command can replace an existing installation and accepts the plugin's capabilities, including access to conversations and model hooks.
+
+```powershell
+openclaw plugins install "git:github.com/lukeskytorep-bot/echo-claw@main" --force --accept-capabilities
+openclaw echo-claw setup --accept-capabilities --json
+openclaw echo-claw doctor --json
+```
+
+When Doctor reports `READY`, open a fresh owner chat and ask the agent to call `echo_owner_session` with `action: "training_setup"` to verify access. See the [installation guide](INSTALL.md) for troubleshooting and agent-assisted setup.
 
 For more detail on the terminal workflow, see the
 [Polish installation guide](https://github.com/lukeskytorep-bot/echo-claw/blob/main/docs/openclaw/ECHO_4_INSTALLATION_PL.md).
@@ -163,9 +169,9 @@ ECHO-CLAW/
     └── legacy/                     # historical files, not active runtime config
 ```
 
-## Verify the clean source
+## Optional tests for developers
 
-From the repository root:
+You can skip these tests when installing ECHO-CLAW. Developers can run them from the root of a full source checkout.
 
 ```bash
 npm test
