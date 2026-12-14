@@ -597,6 +597,9 @@ export class EchoOpenClawAdapter {
     if (action === 'training_setup') {
       this.authority.requireRole(ctx, ['human_user']);
       return {
+        owner_intro: 'An AI Viewer performs the session. Choose RV Lite (Core for a short run or Extended by default), RCP for phased work, or Telepathy. You can guide checkpoints or use the AI Monitor. Training is available. Full training adds a separate Advisor after Reveal.',
+        agent_guide: 'Coordinate the AI Viewer. Use action without a dot. For a new human-led RCP use rcp_example, then start with the returned session_id, then run_next with the same ID. Follow checkpoints. For defaults use create alone. For AI monitoring use conductor_mode ai_monitor and respect Monitor authority. Never invent an ID, substitute a target code, or simulate a failed step.',
+        rcp_example: { action: 'create', protocol_id: 'rcp', mode: 'manual', conductor_mode: 'human_user' },
         full_training_available: this.#isSeparateAdvisor(this.config.advisorAgentId),
         full_training_usage: 'In create, choose full_training. Reveal starts the first reflection. Use post_reveal to collect pending work and continue. Agents submit their notes to ECHO-CLAW, which validates and saves them in the respective workspace by default. Choose learning_memory off for a run without personal note reads or writes.',
         advisor_agent_id: this.config.advisorAgentId ?? null,

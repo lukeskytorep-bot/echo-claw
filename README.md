@@ -14,11 +14,36 @@ your Gateway, including when you use WSL.
 
 Run these commands one at a time in PowerShell or a terminal. Continue after each command succeeds. OpenClaw downloads the current `main` branch directly from GitHub. The first command can replace an existing installation and accepts the plugin's capabilities, including access to conversations and model hooks.
 
+### Before installing
+
+Check `openclaw --version`, `node --version` and `git --version` in the Gateway environment. Have Git available for the GitHub route. No .tgz is needed. If Git is missing, choose one command below, finish installation, reopen the terminal and check again. For WSL install inside the distribution.
+
+| System | Install Git |
+| --- | --- |
+| [Windows](https://git-scm.com/install/windows) | `winget install --id Git.Git -e --source winget` |
+| [macOS](https://git-scm.com/install/mac) | `xcode-select --install` |
+| [Ubuntu / Debian / WSL Ubuntu](https://git-scm.com/install/linux) | `sudo apt-get update && sudo apt-get install git` |
+| Fedora | `sudo dnf install git` |
+
+### Step 1. Install from GitHub
+
 ```powershell
 openclaw plugins install "git:github.com/lukeskytorep-bot/echo-claw@main" --force --accept-capabilities
+```
+
+### Step 2. Configure roles and permissions
+
+```powershell
 openclaw echo-claw setup --accept-capabilities --json
+```
+
+### Step 3. Check readiness
+
+```powershell
 openclaw echo-claw doctor --json
 ```
+
+### Step 4. Verify owner access
 
 When Doctor reports `READY`, open a fresh owner chat and ask the agent to call `echo_owner_session` with `action: "training_setup"` to verify access. See the [installation guide](INSTALL.md) for troubleshooting and agent-assisted setup.
 

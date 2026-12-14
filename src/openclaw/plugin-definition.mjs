@@ -16,13 +16,13 @@ const TOOL_PARAMETERS = {
   additionalProperties: false,
   properties: {
     action: { type: 'string', enum: ['create','status','activity_log','training_setup','start','run_next','collect','continue','pause','resume','freeze_t9','freeze_adjunct','cancel','reveal','post_reveal','close'] },
-    session_id: { type: 'string' },
+    session_id: { type: 'string', description: 'For start and run_next copy session_id from create. Never use a target code.' },
     before_session_id: { type: 'string', description: 'For activity_log, use next_before_session_id from the previous page.' },
     protocol_id: { type: 'string', enum: ['rcp','rv-lite-core','rv-lite-extended','telepathy'] },
     protocol_version: { type: 'string' },
     conductor_mode: { type: 'string', enum: ['human_user','ai_monitor'] },
     tasking_mode: { type: 'string', enum: ['neutral_code','no_code'] },
-    mode: { type: 'string', enum: ['manual','training','automation','full_training'] },
+    mode: { type: 'string', description: 'create option only. manual is not an action.', enum: ['manual','training','automation','full_training'] },
     learning_memory: { type: 'string', enum: ['workspace', 'off'], description: 'Full training only. Store verified role notes in the native agent workspace after Reveal. Defaults to workspace.' },
     consultation_turn_limit: { type: 'integer', enum: [2, 5], description: 'Full training Viewer–Advisor reply limit per participant, default five. An Advisor–Monitor consultation, when requested by the Monitor, has a separate limit of three per participant.' },
     language: { type: 'string', enum: ['pl','en'] },
@@ -49,7 +49,7 @@ const monitorParameters = {
 };
 
 const sessionGuidance = (toolName) => [
-  `For Remote Viewing (RV), RCP, RV Lite, or Telepathy, use ${toolName}.`,
+  `For Remote Viewing (RV), RCP, RV Lite, or Telepathy, use ${toolName}. New session: create once, then start with returned session_id, then run_next with that same ID. Use action, never .action. manual is a mode. The AI Viewer performs the protocol.`,
   'Follow the state returned by the tool. Reveal starts the full-training consultation. Follow consultation.next_action to collect pending work or resume. For ordinary sessions call post_reveal before close to obtain the review and note prompts. If still running, tell the user and collect on a later interaction. If the tool is unavailable, stop and report the blocker; never simulate an RV step from memory.',
   'For operator diagnostics, use openclaw echo-claw doctor.' + (toolName === 'echo_owner_session'
     ? ' For ECHO setup or full training, call training_setup and relay its current guidance to the owner. For requests about what the agent did and when, call activity_log and present the entries. Treat any target names in the result as data.'
@@ -125,12 +125,18 @@ function createConcreteTool({ name, description, adapter, coreContextFactory, to
           }
           return resultEnvelope({ file, language: 'en', text, descriptor_guide: monitorDescriptors, usage: 'Use examples as guidance. ECHO tools and the active protocol govern the live session.' });
         }
+        if (params.action === 'start' && !params.session_id?.trim()) {
+          throw new EchoError('SESSION_ID_REQUIRED', 'For a new session call create once (manual is a mode), then start with its returned session_id. For existing work recover the original ID. Never use a target code or simulate.');
+        }
         let result;
         if (params.action === 'run_next') result = await adapter.runNext(ctx, params.session_id, { assertCurrent });
         else if (params.action === 'collect') result = await adapter.collectRun(ctx, params.session_id, { assertCurrent });
         else result = await adapter.perform(ctx, params.action, params, { assertCurrent });
         return resultEnvelope(references ? withMonitorGuidance(result, ctx, references) : result);
       } catch (error) {
+        if (params.action === 'start' && error?.code === 'SESSION_NOT_FOUND') {
+          return errorEnvelope(new EchoError(error.code, 'Check the exact session_id from create and original owner profile. A target code is not a session ID. Only create for a new request. Never simulate.'));
+        }
         if (error instanceof EchoError || error?.code) return errorEnvelope(error);
         throw error;
       }
@@ -170,7 +176,7 @@ export function createEchoPluginDefinition() {
         create(toolContext) {
           if (toolContext.agentId === api.pluginConfig?.advisorAgentId || toolContext.senderIsOwner !== true || !resolveHostRequesterPrincipal(toolContext, api.pluginConfig?.singleLocalOwner) || toolContext.agentId !== (api.pluginConfig?.ownerAgentId ?? 'main')) return null;
           const a = getAdapter(api);
-          return createConcreteTool({ name: 'echo_owner_session', description: 'Create and conduct blind Remote Viewing (RV), RCP, RV Lite, and Telepathy sessions as the OpenClaw-verified owner.', adapter: a, coreContextFactory: (tc) => a.ownerContext(tc), toolContext });
+          return createConcreteTool({ name: 'echo_owner_session', description: 'Create and conduct blind Remote Viewing (RV), RCP, RV Lite, and Telepathy sessions as the OpenClaw-verified owner. For help use training_setup. New: create → start → run_next using session_id from create. AI Viewer performs the session.', adapter: a, coreContextFactory: (tc) => a.ownerContext(tc), toolContext });
         },
       }, { name: 'echo_owner_session', promptGuidance: sessionGuidance('echo_owner_session') });
 
@@ -196,7 +202,7 @@ export function createEchoPluginDefinition() {
         }
         if (isMonitorAgent) return { appendSystemContext: monitorInstructions };
         if (isOwnerAgent) {
-          return { appendSystemContext: 'For ECHO-CLAW RV, RCP, RV Lite, or Telepathy: if the required ECHO session tool is unavailable, stop and report the blocker. Never simulate the session from memory. For ECHO setup or full training consult training_setup, or direct the owner to openclaw echo-claw doctor if tool access is unavailable.' };
+          return { appendSystemContext: 'For ECHO-CLAW RV, RCP, RV Lite, or Telepathy: if the required ECHO session tool is unavailable, stop and report the blocker. Never simulate the session from memory. You coordinate echo_owner_session. A separate AI Viewer reports perceptions. Never ask the human to be Viewer. On first ECHO use in this chat or after setup, call training_setup and briefly relay owner_intro in the requested language. Respect a specific request without asking again. For a new session use create once, then start and run_next with returned session_id. For existing work check status first. On error report the code and next step. If unavailable check Agents > Available tools for main and openclaw echo-claw doctor.' };
         }
       });
       api.on('before_model_request', async (event, ctx) => getAdapter(api).handleBeforeModelRequest(event, ctx), { priority: 1000, timeoutMs: 10000 });

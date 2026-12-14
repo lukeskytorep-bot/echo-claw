@@ -6,13 +6,69 @@ Uruchom polecenia w tym samym środowisku i profilu co Gateway OpenClaw. Zakres 
 
 Uruchom kolejno poniższe polecenia w PowerShellu lub terminalu. Po każdym poczekaj na pomyślny wynik. OpenClaw pobierze bieżącą wersję z gałęzi `main` bezpośrednio z GitHuba. Pierwsze polecenie może zastąpić istniejącą instalację i zatwierdza uprawnienia wtyczki, w tym dostęp do rozmów i obsługi żądań modelu.
 
+### Przed instalacją
+
+Sprawdź w terminalu Gatewaya kolejno `openclaw --version`, `node --version` i `git --version`. Do instalacji z GitHuba przygotuj Git. Nie potrzebujesz pliku .tgz. Jeśli brakuje Git, wybierz jedno polecenie z tabeli, dokończ instalację i otwórz terminal ponownie. W WSL instaluj Git wewnątrz swojej dystrybucji.
+
+| System | Instalacja Git |
+| --- | --- |
+| [Windows](https://git-scm.com/install/windows) | `winget install --id Git.Git -e --source winget` |
+| [macOS](https://git-scm.com/install/mac) | `xcode-select --install` |
+| [Ubuntu / Debian / WSL Ubuntu](https://git-scm.com/install/linux) | `sudo apt-get update && sudo apt-get install git` |
+| Fedora | `sudo dnf install git` |
+
+### Krok 1. Zainstaluj wtyczkę z GitHuba
+
 ```powershell
 openclaw plugins install "git:github.com/lukeskytorep-bot/echo-claw@main" --force --accept-capabilities
+```
+
+### Krok 2. Skonfiguruj role i uprawnienia
+
+```powershell
 openclaw echo-claw setup --accept-capabilities --json
+```
+
+### Krok 3. Sprawdź gotowość
+
+```powershell
 openclaw echo-claw doctor --json
 ```
 
 Oczekiwany wynik ostatniej komendy to `READY`. Jeśli widzisz `RESTART_REQUIRED`, uruchom Gateway i powtórz ostatnie polecenie. Aby zainstalować konkretną wersję, zastąp `main` identyfikatorem commita lub tagiem.
+
+### Krok 4. Sprawdź dostęp w rozmowie
+
+Po wyniku `READY` otwórz nowy czat jako właściciel z agentem `main`. Wyślij poniższą wiadomość.
+
+> Wywołaj echo_owner_session z {"action":"training_setup"}. Wyjaśnij mi możliwości ECHO i podaj dostępność Doradcy. Nie uruchamiaj jeszcze sesji.
+
+Oczekuj odpowiedzi narzędzia z identyfikatorem Monitora i polem `full_training_available`. Wartość false pozwala na zwykłą sesję. Ten test sprawdza widoczność narzędzia. Dopiero przyjęty krok Viewera potwierdzi komunikację z modelem.
+
+### Jeśli instalacja lub dostęp się zatrzymały
+
+- **SETUP_REQUIRED** lub brak `echo-viewer` i `echo-monitor`. Wróć do kroku 2. Samo `setup` bez zgody na uprawnienia może zakończyć się przed konfiguracją.
+- **config.patch persisted but was not applied**. Zapis i działający Gateway mogą się różnić. Sprawdź wynik wycofania zmian w katalogu transakcji i aktualną konfigurację. Przy niepełnym wycofaniu rozwiąż wskazane konflikty. Po zakończeniu aktywnych zadań wykonaj `openclaw gateway restart` poza czatem, następnie krok 3. Powtórz krok 2 tylko jeśli nadal jest wymagany.
+- **RELOAD_PENDING**. Poza rozmową wykonaj `openclaw plugins reload echo-claw --wait --json` i krok 3. Jeśli CLI nie zna polecenia ECHO, sprawdź `openclaw plugins inspect echo-claw --runtime --json` i sekcję „Diagnostyka i przywracanie”.
+- **Brak before_model_request**. Wstrzymaj sesję. Sprawdź `plugins.entries.echo-claw.hooks` po kroku 2, w tym `allowModelRequest`, `allowConversationAccess` i `allowPromptModification`. Po przeładowaniu powtórz diagnostykę. Jeśli nadal brakuje rejestracji, zachowaj wynik inspect i Doctor.
+- **READY, ale brak narzędzia**. Sprawdź konto właściciela, profil Gatewaya oraz **Agents → Available tools**. Profil Coding może ograniczać zestaw. Setup dodaje tylko `echo_owner_session` dla main przez `tools.alsoAllow` lub istniejące `tools.allow`. Sprawdź także nadrzędne ograniczenia i jawne odmowy. Full rozszerza dostęp do innych narzędzi, więc preferuj zgodę na konkretne narzędzie. **Gateway command defaults** dotyczy zatwierdzania poleceń. Nie wymaga się tam Full ani włączenia Browser tools. Po zmianie powtórz krok 4.
+
+### Pierwsza sesja
+
+> Utwórz jedną nową sesję RCP z biblioteki ECHO. Ja prowadzę, Viewer AI wykonuje sesję. Uruchom ją i wykonaj pierwszy krok. Podaj identyfikator i rzeczywisty wynik narzędzia. Przy błędzie zatrzymaj się.
+
+Agent wywołuje `echo_owner_session` kolejno z poniższymi argumentami. W dwóch ostatnich wywołaniach wstawia rzeczywisty identyfikator zwrócony przez pierwsze.
+
+
+```jsonl
+{"action":"create","protocol_id":"rcp","mode":"manual","conductor_mode":"human_user"}
+{"action":"start","session_id":"<session_id>"}
+{"action":"run_next","session_id":"<session_id>"}
+```
+
+Użyj `action` bez kropki. `manual` to tryb. Przy `SESSION_NOT_FOUND` sprawdź wynik create i profil właściciela. Kod celu nie zastępuje session_id. Schemat nie przyjmuje dowolnego kodu jako nowego celu. Jeśli użytkownik podał własny kod, wyjaśnij ograniczenie przed wyborem innego celu. Nie twórz duplikatu ani nie symuluj.
+
+Domyślnie działa RV Lite Extended. Core to krótszy wariant. Pozostałe rodziny to RCP i Telepatia. Człowiek może prowadzić sesję lub wybrać Monitora AI (`ai_monitor`). Setup przygotowuje Monitora. Tryb `training` służy do treningu, a `full_training` wymaga osobnego Doradcy do omówienia po Reveal. Konfigurację opisano poniżej.
 
 ## Instalacja przez agenta OpenClaw
 

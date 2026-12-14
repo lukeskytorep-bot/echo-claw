@@ -1294,3 +1294,22 @@ test('OpenClaw 2026.12.1 local WebChat and CLI owner turns expose session tools 
   assert.equal(toolFor(api, 'echo_owner_session', { ...webchatOwner, messageChannel: 'telegram' }), null);
   assert.equal(toolFor(api, 'echo_monitor_session', { ...cliMonitor, messageChannel: 'telegram' }), null);
 });
+
+test('First use explains AI Viewer and starts manual RCP only with the created ID', async () => {
+  const api = makeMockApi();
+  register(api);
+  const tool = toolFor(api, 'echo_owner_session', ownerCtx());
+  const guide = await call(tool, { action: 'training_setup' });
+  assert.match(guide.owner_intro, /AI Viewer/);
+  assert.equal((await call(tool, { action: 'start' })).error.code, 'SESSION_ID_REQUIRED');
+  const stale = await call(tool, { action: 'start', session_id: '4588-e848' });
+  assert.equal(stale.error.code, 'SESSION_NOT_FOUND');
+  assert.match(stale.error.message, /create/);
+  assert.equal(api.providerSends, 0);
+  const session = await call(tool, guide.rcp_example);
+  assert.equal(session.protocol_id, 'rcp');
+  const session_id = session.session_id;
+  assert.equal((await call(tool, { action: 'start', session_id })).state, 'BLIND_RUNNING');
+  assert.equal((await call(tool, { action: 'run_next', session_id })).status, 'ACCEPTED');
+  assert.equal(api.providerSends, 1);
+});

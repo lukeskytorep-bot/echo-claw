@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+const firstUse = {
+  en: 'After reload and Doctor READY, open a new owner chat and ask for ECHO training_setup. AI Viewer performs RV Lite (Core or default Extended), RCP or Telepathy. You or AI Monitor conduct. Full training adds a separate Advisor after Reveal.',
+  pl: 'Po przeładowaniu i wyniku READY w Doctor otwórz nowy czat właściciela i poproś o ECHO training_setup. Viewer AI wykonuje sesję RV Lite (Core lub domyślny Extended), RCP albo Telepatii. Prowadzisz Ty lub Monitor AI. Pełny trening dodaje osobnego Doradcę po Reveal.'
+};
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -733,7 +737,7 @@ export function install({ command, advisorAgentId, source = 'local-link', gitRef
       tx.status = 'COMPLETE'; tx.phase = 'RELOAD_PENDING';
       tx.completedAt = new Date().toISOString();
       writeJson(txFile, tx);
-      return { ok: true, status: 'RELOAD_PENDING', transactionDir: txDir, gatewayReachable: tx.gatewayReachable, plan, training };
+      return { ok: true, status: 'RELOAD_PENDING', transactionDir: txDir, gatewayReachable: tx.gatewayReachable, plan, training, firstUse };
     }
     if (tx.gatewayReachable) {
       const reload = runOpenClaw(['plugins', 'reload', ECHO4_PLUGIN_ID, '--wait', '--json'], { command, allowFailure: true, timeoutMs: 660_000 });
@@ -747,11 +751,14 @@ export function install({ command, advisorAgentId, source = 'local-link', gitRef
     tx.pluginAfter = installedPlugin(command);
     tx.completedAt = new Date().toISOString(); tx.status = 'COMPLETE'; tx.phase = 'COMPLETE';
     writeJson(txFile, tx);
-    return { ok: true, localSdk, warnings: pf.warnings ?? [], readiness: tx.gatewayReachable ? 'GATEWAY_LOADED_SELF_TEST_REQUIRED' : 'INSTALLED_GATEWAY_NOT_VERIFIED', transactionDir: txDir, gatewayReachable: tx.gatewayReachable, runtimeInspection: inspect, plan, training };
+    return { ok: true, localSdk, warnings: pf.warnings ?? [], readiness: tx.gatewayReachable ? 'GATEWAY_LOADED_SELF_TEST_REQUIRED' : 'INSTALLED_GATEWAY_NOT_VERIFIED', transactionDir: txDir, gatewayReachable: tx.gatewayReachable, runtimeInspection: inspect, plan, training, firstUse };
   } catch (error) {
     const rollback = rollbackCore({ tx, command, forceUserChanges: false, transactionDir: txDir, automatic: true });
     tx.status = rollback.status; tx.failure = { code: error.code ?? 'ERROR', message: String(error.message ?? error) }; tx.rollbackStatus = rollback.status;
     writeJson(txFile, tx);
+    if (/config.patch persisted but was not applied/i.test(error.message)) {
+      error.message += ' ECHO rollback ' + rollback.status + '. Inspect transaction ' + txDir + ' and current configuration before retrying. After resolving conflicts restart Gateway outside chat and run openclaw echo-claw doctor --json.';
+    }
     error.transactionDir = txDir; error.rollback = rollback; throw error;
   }
 }
@@ -910,7 +917,11 @@ export function doctor(options = {}) {
     else if (report.ok) status = 'READY';
     else if (passed('runtime-inspect') && report.gatewayRuntime === null && report.cliRuntimeVerified) status = 'RELOAD_PENDING';
   }
-  return { ...report, ok: status === 'READY', diagnosticStatus: report.status, status, training };
+  const nextSteps = [];
+  if (status === 'SETUP_REQUIRED') nextSteps.push('Review capabilities and run openclaw echo-claw setup --accept-capabilities --json in the Gateway profile.');
+  if (report.runtimeError?.missing?.includes('before_model_request')) nextSteps.push('Blind transport unverified. Check plugin hook policy and reload after setup, then repeat Doctor before starting.');
+  if (status === 'READY') nextSteps.push('Test echo_owner_session action training_setup in a fresh authenticated main chat. If absent check Agents > Available tools and effective allow/deny rules. Doctor cannot test chat visibility.');
+  return { ...report, nextSteps, ok: status === 'READY', diagnosticStatus: report.status, status, training };
 }
 
 function usage() {

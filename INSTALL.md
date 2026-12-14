@@ -6,15 +6,71 @@ Use Node 24.16+ on 24.x or Node 26.1+ on 26.x. The OpenClaw compatibility range 
 
 Run these commands one at a time in PowerShell or a terminal. Continue after each command succeeds. OpenClaw downloads the current `main` branch directly from GitHub. The first command can replace an existing installation and accepts the plugin's capabilities, including access to conversations and model hooks.
 
+### Before installing
+
+Check `openclaw --version`, `node --version` and `git --version` in the Gateway environment. Have Git available for the GitHub route. No .tgz is needed. If Git is missing, choose one command below, finish installation, reopen the terminal and check again. For WSL install inside the distribution.
+
+| System | Install Git |
+| --- | --- |
+| [Windows](https://git-scm.com/install/windows) | `winget install --id Git.Git -e --source winget` |
+| [macOS](https://git-scm.com/install/mac) | `xcode-select --install` |
+| [Ubuntu / Debian / WSL Ubuntu](https://git-scm.com/install/linux) | `sudo apt-get update && sudo apt-get install git` |
+| Fedora | `sudo dnf install git` |
+
+### Step 1. Install from GitHub
+
 ```powershell
 openclaw plugins install "git:github.com/lukeskytorep-bot/echo-claw@main" --force --accept-capabilities
+```
+
+### Step 2. Configure roles and permissions
+
+```powershell
 openclaw echo-claw setup --accept-capabilities --json
+```
+
+### Step 3. Check readiness
+
+```powershell
 openclaw echo-claw doctor --json
 ```
 
 Doctor should report `READY`. To install a specific revision, replace `main` with its commit hash or tag.
 
 Use the host's approval prompts when it requires them. The source confirmation flag is for the reviewed source. Check the inventory before replacing an older or manually installed copy. Launch the Gateway if Doctor reports `RESTART_REQUIRED`, then rerun Doctor. Run the [live host acceptance checks](docs/openclaw/ECHO_4_REAL_HOST_GATE_PL.md) from the source checkout before certifying an installation.
+
+### Step 4. Verify chat access
+
+After `READY`, open a fresh authenticated owner chat with `main`.
+
+> Call echo_owner_session with {"action":"training_setup"}. Explain ECHO and report Advisor availability without starting a session.
+
+Look for the Monitor ID and `full_training_available`. False still permits ordinary sessions. This proves tool access. An accepted Viewer step tests model transport.
+
+### Troubleshooting
+
+- **SETUP_REQUIRED** or missing Viewer and Monitor. Complete step 2 including capability consent.
+- **config.patch persisted but was not applied**. Inspect the transaction rollback and current config before retrying. Resolve any incomplete rollback. Once active work is finished run `openclaw gateway restart` outside chat, then step 3. Repeat step 2 only if required.
+- **RELOAD_PENDING**. Run `openclaw plugins reload echo-claw --wait --json` outside chat, then step 3. Unknown ECHO command? Check `openclaw plugins inspect echo-claw --runtime --json` and see Recovery.
+- **Missing before_model_request**. Pause sessions. Verify `allowModelRequest`, `allowConversationAccess` and `allowPromptModification` under `plugins.entries.echo-claw.hooks` after setup. Reload and repeat Doctor. Keep both reports if registration still fails.
+- **READY but tool absent**. Check the owner, Gateway profile and **Agents → Available tools**. Coding may limit visibility. Setup grants main just `echo_owner_session` through `tools.alsoAllow` or an existing `tools.allow`. Review higher-level restrictions and explicit denies. Prefer this narrow grant over Full, which exposes additional tools. **Gateway command defaults** controls command approvals. Leave those and Browser tools unchanged. Repeat step 4.
+
+### First session
+
+> Create one new RCP session from the ECHO library. I conduct, the AI Viewer performs. Start it and run the first step. Report the session ID and actual tool result. Stop on errors.
+
+Call `echo_owner_session` three times, substituting the actual returned ID in the last two calls.
+
+
+```jsonl
+{"action":"create","protocol_id":"rcp","mode":"manual","conductor_mode":"human_user"}
+{"action":"start","session_id":"<session_id>"}
+{"action":"run_next","session_id":"<session_id>"}
+```
+
+Use `action` without a dot. `manual` is a mode. For `SESSION_NOT_FOUND` check the create result and original owner profile. A target code cannot replace session_id. Arbitrary external codes cannot be supplied as new targets here. Explain this before substituting a library target. Never duplicate or simulate a session.
+
+RV Lite Extended is the default, with Core for shorter sessions. Other families are RCP and Telepathy. A human or the AI Monitor (`ai_monitor`) conducts. Setup prepares the Monitor. Use `training` for practice or `full_training` for a separate Advisor after Reveal. See Advisor setup below.
 
 ## Instructions for an OpenClaw agent
 
