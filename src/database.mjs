@@ -241,6 +241,33 @@ export class EchoDatabase {
       throw new EchoError('SCHEMA_VERSION_MISMATCH', `expected ${SCHEMA_VERSION}, found ${row.value}`);
     }
     this.db.exec(`
+      CREATE TABLE IF NOT EXISTS session_external_targets (
+        session_id TEXT PRIMARY KEY REFERENCES sessions(session_id) ON DELETE CASCADE,
+        external_target_code TEXT NOT NULL,
+        raw_code_sha256 TEXT NOT NULL,
+        committed_at TEXT NOT NULL
+      ) STRICT;
+
+      CREATE TRIGGER IF NOT EXISTS trg_external_target_immutable
+      BEFORE UPDATE ON session_external_targets
+      BEGIN
+        SELECT RAISE(ABORT, 'external target code is immutable after commit');
+      END;
+
+      CREATE TABLE IF NOT EXISTS external_reveals (
+        reveal_operation_id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL UNIQUE REFERENCES sessions(session_id) ON DELETE CASCADE,
+        idempotency_key TEXT NOT NULL,
+        external_target_code TEXT NOT NULL,
+        target_origin TEXT NOT NULL CHECK (target_origin = 'external_human_reveal'),
+        pre_reveal_verification TEXT NOT NULL CHECK (pre_reveal_verification = 'unverified_external_disclosure'),
+        title TEXT,
+        content TEXT NOT NULL,
+        reveal_payload_json TEXT NOT NULL,
+        revealed_at TEXT NOT NULL,
+        UNIQUE (session_id, idempotency_key)
+      ) STRICT;
+
       CREATE INDEX IF NOT EXISTS idx_sessions_owner_completion
         ON sessions(owner_principal_id, blind_completed_at DESC, session_id DESC)
         WHERE blind_completed_at IS NOT NULL;
@@ -344,11 +371,14 @@ export class EchoDatabase {
   listCompletedSessionActivity(ownerPrincipalId, beforeSessionId, limit) {
     return this.db.prepare(`
       SELECT s.session_id, s.mode, s.protocol_id, s.protocol_version, s.conductor_mode,
-        s.language, s.blind_completed_at AS completed_at, r.revealed_at,
-        json_extract(r.reveal_payload_json, '$.title') AS revealed_title,
-        r.target_id AS revealed_target_id
+        s.language, s.blind_completed_at AS completed_at,
+        COALESCE(r.revealed_at, er.revealed_at) AS revealed_at,
+        COALESCE(json_extract(r.reveal_payload_json, '$.title'), er.title) AS revealed_title,
+        COALESCE(r.target_id, CASE WHEN er.session_id IS NOT NULL THEN er.external_target_code END) AS revealed_target_id,
+        CASE WHEN er.session_id IS NOT NULL THEN 'external_human_reveal' ELSE NULL END AS target_origin
       FROM sessions s
       LEFT JOIN reveals r ON r.session_id = s.session_id
+      LEFT JOIN external_reveals er ON er.session_id = s.session_id
       WHERE s.owner_principal_id = ? AND s.blind_completed_at IS NOT NULL
         AND (? IS NULL OR (s.blind_completed_at, s.session_id) < (
           SELECT blind_completed_at, session_id FROM sessions
@@ -430,6 +460,27 @@ export class EchoDatabase {
   }
   getRevealBySession(sessionId) { const r = this.db.prepare('SELECT * FROM reveals WHERE session_id=?').get(sessionId); return r ? { ...r, reveal_payload: parseJson(r.reveal_payload_json) } : null; }
   getRevealByKey(sessionId, key) { const r = this.db.prepare('SELECT * FROM reveals WHERE session_id=? AND idempotency_key=?').get(sessionId, key); return r ? { ...r, reveal_payload: parseJson(r.reveal_payload_json) } : null; }
+
+  insertExternalTarget(row) {
+    const keys = Object.keys(row);
+    this.db.prepare(`INSERT INTO session_external_targets(${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map((k) => row[k]));
+  }
+  getExternalTarget(sessionId) {
+    return this.db.prepare('SELECT * FROM session_external_targets WHERE session_id=?').get(sessionId) ?? null;
+  }
+
+  insertExternalReveal(row) {
+    const keys = Object.keys(row);
+    this.db.prepare(`INSERT INTO external_reveals(${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map((k) => row[k]));
+  }
+  getExternalRevealBySession(sessionId) {
+    const r = this.db.prepare('SELECT * FROM external_reveals WHERE session_id=?').get(sessionId);
+    return r ? { ...r, reveal_payload: parseJson(r.reveal_payload_json) } : null;
+  }
+  getExternalRevealByKey(sessionId, key) {
+    const r = this.db.prepare('SELECT * FROM external_reveals WHERE session_id=? AND idempotency_key=?').get(sessionId, key);
+    return r ? { ...r, reveal_payload: parseJson(r.reveal_payload_json) } : null;
+  }
 
   insertAdjunct(row) {
     const keys = Object.keys(row);

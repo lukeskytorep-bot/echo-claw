@@ -12,7 +12,7 @@ const within = (parent, child) => {
   return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`));
 };
 
-export function learningWorkspaces(runtime, roles, dataDir) {
+export function learningWorkspaces(runtime, roles, dataDir, { allowSelfViewer = false, selfViewerPrivateWorkspace = false } = {}) {
   let config;
   try { config = runtime.config.current(); } catch { return {}; }
   const ids = new Set([...Object.values(roles), ...Object.keys(config?.agents?.entries ?? {})].filter(Boolean));
@@ -40,8 +40,15 @@ export function learningWorkspaces(runtime, roles, dataDir) {
     const state = fs.realpathSync.native(dataDir);
     return Object.fromEntries(Object.entries(roles).filter(([role, id]) => {
       const dir = canonical.get(id);
-      if (role === 'owner' || !dir || within(dir, state) || within(state, dir)
-          || Object.entries(roles).some(([otherRole, otherId]) => otherRole !== role && id === otherId)) return false;
+      if (role === 'owner' || !dir || within(dir, state) || within(state, dir)) return false;
+      const isSelfViewer = allowSelfViewer && role === 'viewer' && id === roles.owner;
+      if (isSelfViewer && selfViewerPrivateWorkspace !== true) return false;
+      const sharesRole = Object.entries(roles).some(([otherRole, otherId]) => {
+        if (otherRole === role) return false;
+        if (isSelfViewer && otherRole === 'owner') return false;
+        return id === otherId;
+      });
+      if (sharesRole) return false;
       try { if (!fs.statSync(dir).isDirectory()) return false; } catch { return false; }
       return [...canonical].every(([other, dir2]) => id === other || (!within(dir, dir2) && !within(dir2, dir)));
     }).map(([role, id]) => [role, canonical.get(id)]));

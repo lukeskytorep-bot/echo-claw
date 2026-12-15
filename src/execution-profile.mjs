@@ -16,6 +16,8 @@ export const EXECUTION_OVERLAY = Object.freeze({
 });
 
 export function normalizeLanguage(language) {
-  if (!['pl', 'en'].includes(language)) throw new EchoError('INVALID_LANGUAGE', 'session language must be pl or en');
+  if (!['pl', 'en'].includes(language)) {
+    throw new EchoError('INVALID_LANGUAGE', 'Unsupported language. ECHO-CLAW supports Polish (pl) and English (en). Please choose pl or en.');
+  }
   return language;
 }

@@ -8,6 +8,26 @@ import { EXECUTION_OVERLAY, normalizeLanguage } from './execution-profile.mjs';
 
 const ACTIVE_BLIND_STATES = new Set(['VIEWER_READY', 'BLIND_RUNNING', 'PAUSED', 'RECOVERING', 'PAUSED_REQUIRES_DECISION']);
 const REVEALED_STATES = new Set(['REVEALED', 'POST_REVEAL', 'CLOSED']);
+export function normalizeExternalTargetCode(raw) {
+  if (typeof raw !== 'string') {
+    throw new EchoError('INVALID_EXTERNAL_TARGET_CODE', 'External target code must be a neutral code string (2-64 chars, 1-4 tokens, each token containing at least one digit, e.g. "4588 e848" or "0042-09").');
+  }
+  if (/[\x00-\x1F\x7F]/u.test(raw)) {
+    throw new EchoError('INVALID_EXTERNAL_TARGET_CODE', 'External target code must not contain newlines, tabs, or control characters.');
+  }
+  const normalized = raw.trim().replace(/ {2,}/gu, ' ');
+  if (normalized.length < 2 || normalized.length > 64) {
+    throw new EchoError('INVALID_EXTERNAL_TARGET_CODE', 'External target code must be between 2 and 64 characters.');
+  }
+  if (!/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,62}[A-Za-z0-9]$/u.test(normalized)) {
+    throw new EchoError('INVALID_EXTERNAL_TARGET_CODE', 'External target code may only contain ASCII letters, digits, single spaces, hyphens, underscores, and dots, starting and ending with a letter or digit.');
+  }
+  const tokens = normalized.split(' ');
+  if (tokens.length > 4 || tokens.some((token) => !/\d/u.test(token))) {
+    throw new EchoError('INVALID_EXTERNAL_TARGET_CODE', 'External target code must be a neutral code (1-4 space-separated tokens, each containing at least one digit, e.g. "4588 e848" or "0042-09"), not natural-language text or instructions.');
+  }
+  return normalized;
+}
 
 export class EchoSessionEngine {
   constructor({ authority, dbPath = ':memory:', clock = () => new Date(), faultInjector = null, randomIndex = null } = {}) {
@@ -73,12 +93,16 @@ export class EchoSessionEngine {
 
   #sessionView(ctx, session) {
     const questions = JSON.parse(session.telepathy_tasking_questions_json ?? '[]');
+    const ext = this.db.getExternalTarget(session.session_id);
+    const targetOrigin = ext ? 'external_user_code' : (session.target_committed_at ? 'library_vault' : null);
     const maySeeInternal = ['session_core', 'admin'].includes(ctx.role);
     const maySeeTargetIdentity = maySeeInternal || REVEALED_STATES.has(session.state);
     if (maySeeInternal) return {
       ...session,
       owner_binding_status: session.owner_principal_id ? 'BOUND' : 'UNBOUND_LEGACY',
       target_commit_present: Boolean(session.target_committed_at),
+      target_origin: targetOrigin,
+      ...(ext ? { external_target_code: ext.external_target_code } : {}),
       telepathy_tasking_frozen_count: questions.length,
     };
     const { telepathy_tasking_questions_json, owner_principal_id, ...publicFields } = session;
@@ -88,6 +112,8 @@ export class EchoSessionEngine {
       target_revision: maySeeTargetIdentity ? session.target_revision : null,
       target_sha256: maySeeTargetIdentity ? session.target_sha256 : null,
       target_commit_present: Boolean(session.target_committed_at),
+      target_origin: targetOrigin,
+      ...(ext ? { external_target_code: ext.external_target_code } : {}),
       telepathy_tasking_frozen_count: questions.length,
     };
   }
@@ -295,6 +321,40 @@ export class EchoSessionEngine {
     this.db.transaction(() => {
       this.db.updateSession(sessionId, { state: 'TARGET_COMMITTED', target_committed_at: now, updated_at: now, version: session.version + 1 });
       this.db.appendAudit(sessionId, 'TARGET_COMMITTED', { target_id: session.target_id, target_revision: session.target_revision, target_sha256: session.target_sha256 }, ctx, now);
+    });
+    return this.getSession(ctx, sessionId);
+  }
+
+  commitExternalTargetCode(ctx, sessionId, externalTargetCode) {
+    const session = this.#getSessionRaw(sessionId);
+    this.#assertSessionAccess(ctx, session);
+    this.authority.requireRole(ctx, ['session_core', 'admin', 'human_user']);
+    this.authority.requireConductor(ctx, session);
+    invariant(session.state === 'CREATED', 'ILLEGAL_STATE', 'external target code commit requires CREATED state');
+    invariant(session.mode === 'manual' && session.conductor_mode === 'human_user', 'EXTERNAL_TARGET_MODE_UNSUPPORTED', 'External target code is only supported for manual sessions led by human_user.');
+    invariant(session.tasking_mode === 'neutral_code', 'EXTERNAL_TARGET_MODE_UNSUPPORTED', 'External target code requires tasking_mode neutral_code.');
+    invariant(!session.target_id && !session.target_committed_at, 'TARGET_ALREADY_COMMITTED', 'session already has a target committed');
+    const code = normalizeExternalTargetCode(externalTargetCode);
+    const now = this.now();
+    this.db.transaction(() => {
+      this.db.insertExternalTarget({
+        session_id: sessionId,
+        external_target_code: code,
+        raw_code_sha256: sha256Text(String(externalTargetCode)),
+        committed_at: now,
+      });
+      this.db.updateSession(sessionId, {
+        blind_cue: code,
+        target_committed_at: now,
+        state: 'TARGET_COMMITTED',
+        updated_at: now,
+        version: session.version + 1,
+      });
+      this.db.appendAudit(sessionId, 'EXTERNAL_TARGET_CODE_COMMITTED', {
+        external_target_code: code,
+        target_origin: 'external_user_code',
+        library_target_reserved: false,
+      }, ctx, now);
     });
     return this.getSession(ctx, sessionId);
   }
@@ -695,6 +755,9 @@ export class EchoSessionEngine {
     const session = this.#getSessionRaw(sessionId);
     this.#assertSessionAccess(ctx, session);
     this.authority.requireConductor(ctx, session);
+    if (this.db.getExternalTarget(sessionId)) {
+      throw new EchoError('EXTERNAL_REVEAL_REQUIRED', 'External target code sessions require human-supplied reveal_content via external Reveal after BLIND_COMPLETE.');
+    }
     invariant(session.state === 'BLIND_COMPLETE' || session.state === 'REVEAL_AUTHORIZED', 'REVEAL_NOT_ALLOWED', 'blind phase is not formally complete');
     invariant(session.target_committed_at && session.target_id && session.target_revision && session.target_sha256, 'NO_TARGET_COMMIT', 'committed target required');
     invariant(typeof idempotencyKey === 'string' && idempotencyKey.trim(), 'INVALID_IDEMPOTENCY_KEY', 'idempotency key required');
@@ -720,6 +783,78 @@ export class EchoSessionEngine {
       authorization = this.db.getRevealAuthorization(authorizationId);
     });
     return this.#authorizationView(ctx, authorization);
+  }
+
+  executeExternalReveal(ctx, sessionId, { content, title = null, idempotencyKey } = {}) {
+    this.authority.requireRole(ctx, ['session_core', 'admin', 'human_user']);
+    const accessSession = this.#getSessionRaw(sessionId);
+    this.#assertSessionAccess(ctx, accessSession);
+    this.authority.requireConductor(ctx, accessSession);
+    const ext = this.db.getExternalTarget(sessionId);
+    invariant(ext && !accessSession.target_id, 'NOT_EXTERNAL_TARGET_SESSION', 'session does not use an external target code');
+    invariant(typeof idempotencyKey === 'string' && idempotencyKey.trim(), 'INVALID_IDEMPOTENCY_KEY', 'idempotency key required');
+    const existingByKey = this.db.getExternalRevealByKey(sessionId, idempotencyKey);
+    if (existingByKey) return existingByKey.reveal_payload;
+    const existingForSession = this.db.getExternalRevealBySession(sessionId);
+    invariant(!existingForSession, 'REVEAL_IDEMPOTENCY_MISMATCH', 'External Reveal already exists for this session under a different idempotency key');
+    invariant(accessSession.state === 'BLIND_COMPLETE', 'REVEAL_NOT_ALLOWED', 'External Reveal requires BLIND_COMPLETE');
+    invariant(this.db.countOpenAttempts(sessionId) === 0, 'OPEN_ATTEMPTS', 'unresolved model attempts block Reveal');
+    invariant(typeof content === 'string' && content.trim().length > 0, 'EXTERNAL_REVEAL_CONTENT_REQUIRED', 'Human-supplied reveal_content is required to reveal an external target session; session remains waiting in BLIND_COMPLETE.');
+    const trimmedContent = content.trim();
+    const resolvedTitle = typeof title === 'string' && title.trim() ? title.trim() : `External target ${ext.external_target_code}`;
+    const now = this.now();
+    let payload;
+    this.db.transaction(() => {
+      const racedByKey = this.db.getExternalRevealByKey(sessionId, idempotencyKey);
+      if (racedByKey) { payload = racedByKey.reveal_payload; return; }
+      const racedForSession = this.db.getExternalRevealBySession(sessionId);
+      invariant(!racedForSession, 'REVEAL_IDEMPOTENCY_MISMATCH', 'External Reveal already exists for this session under a different idempotency key');
+      const session = this.#getSessionRaw(sessionId);
+      invariant(session.state === 'BLIND_COMPLETE', 'REVEAL_NOT_ALLOWED', 'External Reveal requires BLIND_COMPLETE');
+      invariant(this.db.countOpenAttempts(sessionId) === 0, 'OPEN_ATTEMPTS', 'unresolved model attempts block Reveal');
+      payload = {
+        reveal_operation_id: uuid(),
+        session_id: sessionId,
+        target_origin: 'external_human_reveal',
+        pre_reveal_verification: 'unverified_external_disclosure',
+        external_target_code: ext.external_target_code,
+        target_id: null,
+        target_revision: null,
+        target_sha256: null,
+        title: resolvedTitle,
+        kind: 'external_human_reveal',
+        content: trimmedContent,
+        has_ascii_feedback: false,
+      };
+      this.db.insertExternalReveal({
+        reveal_operation_id: payload.reveal_operation_id,
+        session_id: sessionId,
+        idempotency_key: idempotencyKey,
+        external_target_code: ext.external_target_code,
+        target_origin: 'external_human_reveal',
+        pre_reveal_verification: 'unverified_external_disclosure',
+        title: resolvedTitle,
+        content: trimmedContent,
+        reveal_payload_json: JSON.stringify(payload),
+        revealed_at: now,
+      });
+      this.db.updateSession(sessionId, {
+        state: 'REVEALED',
+        revealed_at: now,
+        monitor_blindness: 'DISCLOSED_AFTER_REVEAL',
+        updated_at: now,
+        version: session.version + 1,
+      });
+      this.db.appendAudit(sessionId, 'EXTERNAL_REVEAL_COMMITTED', {
+        reveal_operation_id: payload.reveal_operation_id,
+        idempotency_key: idempotencyKey,
+        external_target_code: ext.external_target_code,
+        target_origin: 'external_human_reveal',
+        pre_reveal_verification: 'unverified_external_disclosure',
+        content_sha256: sha256Text(trimmedContent),
+      }, ctx, now);
+    });
+    return payload;
   }
 
   executeReveal(ctx, sessionId, authorizationId, idempotencyKey) {
@@ -773,7 +908,7 @@ export class EchoSessionEngine {
     this.authority.requireRole(ctx, ['session_core', 'admin', 'human_user', 'ai_monitor', 'echo_viewer']);
     invariant(REVEALED_STATES.has(session.state), 'TARGET_SEALED', 'target feedback is sealed until Reveal');
     if (ctx.role === 'echo_viewer') invariant(session.viewer_agent_id === ctx.agentId, 'FORBIDDEN', 'viewer is not bound to this session');
-    const reveal = this.db.getRevealBySession(sessionId);
+    const reveal = this.db.getRevealBySession(sessionId) ?? this.db.getExternalRevealBySession(sessionId);
     invariant(reveal, 'REVEAL_RECORD_MISSING', 'durable Reveal record missing');
     return reveal.reveal_payload;
   }

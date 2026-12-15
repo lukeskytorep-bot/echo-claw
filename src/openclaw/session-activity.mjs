@@ -40,6 +40,7 @@ export function sessionActivityEntry(row, { fullTraining, consultations, languag
   return {
     session_id, completed_at, mode, protocol_id, protocol_version, conductor_mode,
     ...(target ? { target } : {}),
+    ...(row.target_origin ? { target_origin: row.target_origin } : {}),
     ...(consultations.length ? { advisor_consultations: consultations } : {}),
     entry: sentences.join(' '),
   };

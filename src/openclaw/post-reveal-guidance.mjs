@@ -24,7 +24,7 @@ const prompts = {
 };
 
 export function postRevealGuidance(session) {
-  const { viewer, notes } = prompts[session.language] ?? prompts.pl;
+  const { viewer, notes } = prompts[session.language] ?? prompts.en;
   const guidance = { viewer: { review_prompt: viewer, notes_prompt: notes } };
   if (session.conductor_mode === 'ai_monitor') {
     guidance.monitor = { review_prompt: monitorReviewPrompt, notes_prompt: monitorNotesPrompt };

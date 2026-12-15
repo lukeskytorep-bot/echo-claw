@@ -396,4 +396,115 @@ export class EchoOpenClawStore {
     return this.getTransportLink(transportAttemptId);
   }
 
+  getOwnerOnboarding(ownerPrincipalId) {
+    const key = `owner_onboarding:${ownerPrincipalId}`;
+    const row = this.db.prepare('SELECT value FROM echo_openclaw_meta WHERE key=?').get(key);
+    const sessions = this.db.prepare('SELECT COUNT(*) AS n FROM viewer_bindings WHERE owner_principal_id=?').get(ownerPrincipalId);
+    let parsed = null;
+    if (row?.value) {
+      try { parsed = JSON.parse(row.value); } catch { parsed = null; }
+    }
+    return {
+      intro_version: parsed?.intro_version ?? null,
+      intro_presented_count: Number(parsed?.intro_presented_count ?? 0),
+      first_presented_at: parsed?.first_presented_at ?? null,
+      last_presented_at: parsed?.last_presented_at ?? null,
+      prior_sessions: Number(sessions?.n ?? 0) > 0,
+    };
+  }
+
+  recordOwnerOnboardingPresented(ownerPrincipalId, introVersion) {
+    const now = nowIso();
+    const key = `owner_onboarding:${ownerPrincipalId}`;
+    const existing = this.getOwnerOnboarding(ownerPrincipalId);
+    const sameVersion = existing.intro_version === introVersion;
+    const next = {
+      intro_version: introVersion,
+      intro_presented_count: sameVersion ? existing.intro_presented_count + 1 : 1,
+      first_presented_at: existing.first_presented_at ?? now,
+      last_presented_at: now,
+    };
+    this.db.prepare('INSERT INTO echo_openclaw_meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+      .run(key, JSON.stringify(next));
+    return {
+      ...next,
+      prior_sessions: existing.prior_sessions,
+      was_first_for_version: !sameVersion || existing.intro_presented_count === 0,
+    };
+  }
+
+  getMetaJson(key) {
+    const row = this.db.prepare('SELECT value FROM echo_openclaw_meta WHERE key=?').get(key);
+    if (!row?.value) return null;
+    try { return JSON.parse(row.value); } catch { return null; }
+  }
+
+  setMetaJson(key, value) {
+    this.db.prepare('INSERT INTO echo_openclaw_meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+      .run(key, JSON.stringify(value));
+    return value;
+  }
+
+  countDistinctOwners() {
+    const row = this.db.prepare('SELECT COUNT(DISTINCT owner_principal_id) AS n FROM viewer_bindings').get();
+    return Number(row?.n ?? 0);
+  }
+
+  getMonitorHandoff(sessionId) {
+    return this.getMetaJson(`monitor_handoff:${sessionId}`);
+  }
+
+  getMonitorHandoffBySessionKey(monitorSessionKey) {
+    const idx = this.getMetaJson(`monitor_handoff_key:${monitorSessionKey}`);
+    if (!idx?.session_id) return null;
+    return this.getMonitorHandoff(idx.session_id);
+  }
+
+  claimMonitorHandoff(sessionId, { claimId, monitorAgentId, monitorSessionKey, beforeFingerprint, promptText }) {
+    return this.transaction(() => {
+      const key = `monitor_handoff:${sessionId}`;
+      const existing = this.getMetaJson(key);
+      if (existing?.status === 'RUNNING' && existing.run_id) {
+        return { claimed: false, reason: 'ALREADY_RUNNING', record: existing };
+      }
+      if (existing?.status === 'STARTING' || existing?.status === 'ADMISSION_UNKNOWN') {
+        return { claimed: false, reason: 'ADMISSION_UNKNOWN', record: existing };
+      }
+      if (existing?.status === 'STALLED_NO_PROGRESS' && existing.after_fingerprint === beforeFingerprint) {
+        return { claimed: false, reason: 'STALLED_NO_PROGRESS', record: existing };
+      }
+      if (existing?.status === 'FAILED' && Number(existing.attempt ?? 0) >= 3) {
+        return { claimed: false, reason: 'LIMIT_EXCEEDED', record: existing };
+      }
+      const next = {
+        session_id: sessionId,
+        claim_id: claimId,
+        attempt: Number(existing?.attempt ?? 0) + 1,
+        status: 'STARTING',
+        run_id: null,
+        monitor_agent_id: monitorAgentId,
+        monitor_session_key: monitorSessionKey,
+        before_fingerprint: beforeFingerprint,
+        after_fingerprint: null,
+        no_progress_streak: existing?.after_fingerprint === beforeFingerprint ? Number(existing?.no_progress_streak ?? 0) : 0,
+        prompt_text: promptText,
+        started_at: nowIso(),
+      };
+      this.setMetaJson(key, next);
+      this.setMetaJson(`monitor_handoff_key:${monitorSessionKey}`, { session_id: sessionId });
+      return { claimed: true, record: next };
+    });
+  }
+
+  updateMonitorHandoff(sessionId, claimId, updater) {
+    return this.transaction(() => {
+      const key = `monitor_handoff:${sessionId}`;
+      const current = this.getMetaJson(key);
+      if (!current || current.claim_id !== claimId) return { updated: false, record: current };
+      const next = { ...current, ...updater(current) };
+      this.setMetaJson(key, next);
+      return { updated: true, record: next };
+    });
+  }
+
 }

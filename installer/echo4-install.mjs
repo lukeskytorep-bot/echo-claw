@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 const firstUse = {
-  en: 'After reload and Doctor READY, open a new owner chat and ask for ECHO training_setup. AI Viewer performs RV Lite (Core or default Extended), RCP or Telepathy. You or AI Monitor conduct. Full training adds a separate Advisor after Reveal.',
-  pl: 'Po przeładowaniu i wyniku READY w Doctor otwórz nowy czat właściciela i poproś o ECHO training_setup. Viewer AI wykonuje sesję RV Lite (Core lub domyślny Extended), RCP albo Telepatii. Prowadzisz Ty lub Monitor AI. Pełny trening dodaje osobnego Doradcę po Reveal.'
+  en: 'After reload and Doctor READY, open a new owner chat and ask for ECHO help (or training_setup). A separate AI Viewer performs RV Lite (Core or default Extended), RCP, or Telepathy. You or AI Monitor conduct (automation handoff requires verification). Full training adds a separate Advisor after Reveal.',
+  pl: 'Po przeładowaniu i wyniku READY w Doctor otwórz nowy czat właściciela i poproś o ECHO help (lub training_setup). Osobny Viewer AI wykonuje sesję RV Lite (Core lub domyślny Extended), RCP albo Telepatii. Prowadzisz Ty lub Monitor AI (przekazanie automatyzacji wymaga sprawdzenia). Pełny trening dodaje osobnego Doradcę po Reveal.'
 };
 import fs from 'node:fs';
 import path from 'node:path';
@@ -624,7 +624,12 @@ function rollbackCore({ tx, command, forceUserChanges = false, transactionDir, a
   return result;
 }
 
-export function install({ command, advisorAgentId, source = 'local-link', gitRef = null, singleLocalOwner = false, deferReload = false, forceConflicts = false, acceptCapabilities = false, transactionRoot = null, dataDir = DEFAULT_DATA_DIR, monitorWorkspace = DEFAULT_MONITOR_WORKSPACE, viewerWorkspace = DEFAULT_VIEWER_WORKSPACE, nodeVersion = process.versions.node } = {}) {
+export function install({ command, advisorAgentId, viewerMode = undefined, source = 'local-link', gitRef = null, singleLocalOwner = false, deferReload = false, forceConflicts = false, acceptCapabilities = false, transactionRoot = null, dataDir = DEFAULT_DATA_DIR, monitorWorkspace = DEFAULT_MONITOR_WORKSPACE, viewerWorkspace = DEFAULT_VIEWER_WORKSPACE, nodeVersion = process.versions.node } = {}) {
+  if (viewerMode !== undefined && !['self', 'dedicated'].includes(viewerMode)) {
+    const err = new Error('viewerMode must be self or dedicated');
+    err.code = 'INVALID_VIEWER_MODE';
+    throw err;
+  }
   if (!['local-link', 'git', 'setup'].includes(source)) { const e = new Error(`unsupported install source: ${source}`); e.code = 'UNSUPPORTED_INSTALL_SOURCE'; throw e; }
   if (source === 'git' && !gitRef) { const e = new Error('git installation requires an explicit --git-ref (prefer a commit SHA)'); e.code = 'GIT_REF_REQUIRED'; throw e; }
   if (!acceptCapabilities) { const e = new Error('ECHO-CLAW declares plugin capabilities. Review openclaw.plugin.json and rerun with --accept-capabilities.'); e.code = 'CAPABILITY_CONSENT_REQUIRED'; e.details = { contracts: JSON.parse(fs.readFileSync(path.join(ROOT, 'openclaw.plugin.json'), 'utf8')).contracts ?? {} }; throw e; }
@@ -701,6 +706,7 @@ export function install({ command, advisorAgentId, source = 'local-link', gitRef
     if (singleLocalOwner === true) setIfChanged('plugins.entries.echo-claw.config.singleLocalOwner', true);
     setIfChanged('plugins.entries.echo-claw.config.monitorAgentId', 'echo-monitor');
     setIfChanged('plugins.entries.echo-claw.config.viewerAgentId', 'echo-viewer');
+    if (viewerMode) setIfChanged('plugins.entries.echo-claw.config.viewerMode', viewerMode);
     setIfChanged('plugins.entries.echo-claw.hooks.allowModelRequest', true);
     setIfChanged('plugins.entries.echo-claw.hooks.allowConversationAccess', true);
     setIfChanged('plugins.entries.echo-claw.hooks.allowPromptModification', true);
@@ -737,7 +743,19 @@ export function install({ command, advisorAgentId, source = 'local-link', gitRef
       tx.status = 'COMPLETE'; tx.phase = 'RELOAD_PENDING';
       tx.completedAt = new Date().toISOString();
       writeJson(txFile, tx);
-      return { ok: true, status: 'RELOAD_PENDING', transactionDir: txDir, gatewayReachable: tx.gatewayReachable, plan, training, firstUse };
+      return {
+        ok: true,
+        status: 'RELOAD_PENDING',
+        transactionDir: txDir,
+        gatewayReachable: tx.gatewayReachable,
+        nextSteps: [
+          'Gateway reload is still pending; ECHO is not ready until reload completes.',
+          'Run openclaw plugins reload echo-claw --wait --json outside active chat, then openclaw echo-claw doctor --json.',
+        ],
+        plan,
+        training,
+        firstUse,
+      };
     }
     if (tx.gatewayReachable) {
       const reload = runOpenClaw(['plugins', 'reload', ECHO4_PLUGIN_ID, '--wait', '--json'], { command, allowFailure: true, timeoutMs: 660_000 });
@@ -919,8 +937,10 @@ export function doctor(options = {}) {
   }
   const nextSteps = [];
   if (status === 'SETUP_REQUIRED') nextSteps.push('Review capabilities and run openclaw echo-claw setup --accept-capabilities --json in the Gateway profile.');
+  if (status === 'RELOAD_PENDING') nextSteps.push('Gateway reload is pending. Run openclaw plugins reload echo-claw --wait --json outside active chat, then repeat Doctor.');
+  if (status === 'RESTART_REQUIRED') nextSteps.push('Gateway RPC is unreachable. Check openclaw gateway status --deep --require-rpc and restart Gateway outside chat if needed, then repeat Doctor.');
   if (report.runtimeError?.missing?.includes('before_model_request')) nextSteps.push('Blind transport unverified. Check plugin hook policy and reload after setup, then repeat Doctor before starting.');
-  if (status === 'READY') nextSteps.push('Test echo_owner_session action training_setup in a fresh authenticated main chat. If absent check Agents > Available tools and effective allow/deny rules. Doctor cannot test chat visibility.');
+  if (status === 'READY') nextSteps.push('Test echo_owner_session action help (or training_setup) in a fresh authenticated main chat. If absent check Agents > Available tools and effective allow/deny rules. Doctor cannot test chat visibility.');
   return { ...report, nextSteps, ok: status === 'READY', diagnosticStatus: report.status, status, training };
 }
 
@@ -933,14 +953,16 @@ async function main() {
   if (!action || has(args, '--help')) { process.stdout.write(usage()); return; }
   const advisorAgentId = argValue(args, '--advisor-agent');
   if (has(args, '--advisor-agent') && (!advisorAgentId || advisorAgentId.startsWith('--'))) throw new Error('--advisor-agent requires an agent ID');
+  const viewerMode = argValue(args, '--viewer-mode');
+  if (has(args, '--viewer-mode') && (!viewerMode || viewerMode.startsWith('--'))) throw new Error('--viewer-mode requires self or dedicated');
   let result;
   if (action === 'preflight') result = preflight({ command, requireGateway: has(args, '--require-gateway'), source: argValue(args, '--source', 'managed') });
   else if (action === 'plan') result = buildPlan({ command });
   else if (action === 'diagnose') result = diagnose({ command });
   else if (action === 'doctor' || action === 'status') result = doctor({ command });
   else if (action === 'setup') {
-    result = setup({ command, advisorAgentId, singleLocalOwner: has(args, '--single-local-owner'), deferReload: has(args, '--defer-reload'), acceptCapabilities: has(args, '--accept-capabilities'), forceConflicts: has(args, '--force-conflicts') });
-  } else if (action === 'install') result = install({ command, advisorAgentId, source: argValue(args, '--source', 'local-link'), gitRef: argValue(args, '--git-ref', null), singleLocalOwner: has(args, '--single-local-owner'), deferReload: has(args, '--defer-reload'), forceConflicts: has(args, '--force-conflicts'), acceptCapabilities: has(args, '--accept-capabilities') });
+    result = setup({ command, advisorAgentId, viewerMode, singleLocalOwner: has(args, '--single-local-owner'), deferReload: has(args, '--defer-reload'), acceptCapabilities: has(args, '--accept-capabilities'), forceConflicts: has(args, '--force-conflicts') });
+  } else if (action === 'install') result = install({ command, advisorAgentId, viewerMode, source: argValue(args, '--source', 'local-link'), gitRef: argValue(args, '--git-ref', null), singleLocalOwner: has(args, '--single-local-owner'), deferReload: has(args, '--defer-reload'), forceConflicts: has(args, '--force-conflicts'), acceptCapabilities: has(args, '--accept-capabilities') });
   else if (action === 'rollback') result = rollbackTransaction({ command, transactionDir: argValue(args, '--transaction'), forceUserChanges: has(args, '--force-user-changes') });
   else throw new Error(`unknown action ${action}`);
   if (has(args, '--json')) jsonPrint(result); else process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

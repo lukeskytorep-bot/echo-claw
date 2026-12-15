@@ -14,15 +14,23 @@ Look for a session ID and an accepted Viewer step. If work is pending, ask the a
 
 > Continue the same session. Ask me at each decision point. Tell me when the blind phase is complete so I can request Reveal.
 
-To check access without starting a session, ask “Call `echo_owner_session` with `{"action":"training_setup"}` and tell me which Monitor and Advisor are configured.” This checks access to the owner tool. The first accepted step also checks the Viewer connection.
+To check your setup without starting a session, ask “Call `echo_owner_session` with `{"action":"help","purpose":"diagnostic","language":"en"}` and tell me who will be my Viewer, who can lead and whether I have an Advisor.” You can still use `training_setup`.
 
 ## Choose a session
 
-Use one prompt at a time. Specify English or Polish explicitly. This version defaults to Polish if the agent omits the session language.
+Choose one prompt. You can chat in English and request a Polish session or vice versa. If the agent omits the session language at creation, ECHO defaults to English.
 
 **Manual — you guide, AI performs**
 
 > Start a manual RCP session in English using a hidden library target. Wait for my decisions at checkpoints.
+
+**Manual with your own target code — experimental**
+
+> I’ll lead an RCP session in English. My target code is 4588 e848. I’ll describe the target after the blind phase.
+
+Choose a neutral code with no clues, such as `4588 e848` or `0042-09`. After space normalization, use 2–64 characters and one to four space-separated parts, each containing a digit. Use ASCII letters, digits, spaces, hyphens, underscores or dots. Begin and end the entire code with a letter or digit. Leading zeros are preserved.
+
+The agent passes it as `external_target_code`. ECHO skips library selection and assigns a separate session ID. Keep that ID to resume. After `BLIND_COMPLETE`, you can supply the description for Reveal, wait or cancel. ECHO records the disclosure in the session and keeps it out of the shared library. A description supplied at Reveal has no prior verification. You lead this type of session yourself.
 
 **Automatic — the AI Monitor guides**
 
@@ -36,7 +44,7 @@ Use one prompt at a time. Specify English or Polish explicitly. This version def
 
 > Check that a separate Advisor is available before creating anything. If ready, start one full RV Lite training session in English with me guiding. After Reveal, let the Viewer reflect first and then consult the Advisor.
 
-Automatic handoff needs verification on your Gateway. A session in `VIEWER_READY` has been prepared. Check that the Monitor actually takes the next turn. If it cannot, ask for the current status before starting over.
+Verify the handoff on your Gateway. `VIEWER_READY` means the Viewer is ready. Ask for confirmation of the first Monitor turn. The agent uses `handoff_monitor` and then `collect_monitor` to retrieve the result. If launch is uncertain, check the existing session before retrying.
 
 ## Protocols and roles
 
@@ -44,11 +52,11 @@ Automatic handoff needs verification on your Gateway. A session in `VIEWER_READY
 - **RCP** follows a sequence of phases. Choose it for more detailed work.
 - **Telepathy** has its own protocol. Try “Explain what I need to prepare for a Telepathy session before starting it.”
 
-Your main agent coordinates the session. Setup prepares a separate **Viewer** with tools disabled during blind work and a **Monitor** for AI-led sessions. You can guide the Viewer yourself. Two agents using the same model can have separate memories.
+Your main agent coordinates the session. The default Viewer mode is `dedicated`. In `self` mode the same agent performs Viewer steps in a separate context. Verify isolation on your Gateway before use. If the host cannot confirm isolation, choose `dedicated` to use the separate `echo-viewer` profile. Changes apply to new sessions. You can lead a session yourself or use the Monitor in supported modes. See the [user guide](USER_GUIDE.md) for setup.
 
 An **Advisor** is optional for ordinary sessions. For full training, [bind a separate Advisor](https://github.com/lukeskytorep-bot/echo-claw/blob/main/INSTALL.md#configure-an-advisor-echo-5). After Reveal the Viewer and Advisor can exchange up to five replies each. A Monitor who led the session can request a separate discussion with the Advisor, up to three replies each. Either participant can end early.
 
-ECHO saves submitted learning notes in the respective role workspaces during full training. Ask for `learning_memory: off` before starting to skip personal note reads and writes. Ask “Show my ECHO activity journal” for a record of completed sessions without the notes or discussion transcripts.
+In full training each role has its own notes. Saving `self` Viewer notes in the main workspace requires a private workspace explicitly confirmed with `selfViewerPrivateWorkspace` and a single owner. ECHO skips that write in a shared workspace. Use `learning_memory: off` to disable personal note reads and writes. Ask “Show my ECHO activity journal” for a history without note contents.
 
 ## Troubleshooting
 
@@ -74,7 +82,7 @@ Run `openclaw plugins inspect echo-claw --runtime --json`. A missing module unde
 
 > I am the conductor. The AI Viewer performs the protocol. Check the original create result and owner profile. Use the same session ID. Do not invent a result or create a duplicate.
 
-For a new session the sequence is `create` → `start` → `run_next`. Use `action` without a leading dot. `manual` is a mode. A code such as `4588 e848` is not a session ID. This version cannot start a session from an arbitrary external code alone. Do not silently substitute a library target.
+When you lead, the agent uses `create` → `start` → `run_next`. When the AI Monitor leads, the owner agent uses `create` → `handoff_monitor`. If it receives `MONITOR_RUNNING`, it collects the result with `collect_monitor` for the same session. Use `action` without a leading dot. `manual` selects the mode. Resume using the `session_id` returned by ECHO. If the agent rejects your code, check that you selected manual mode with a human conductor. Never substitute a random target.
 
 If still blocked, share the exact error, failing step, OpenClaw version and redacted Doctor result. Remove credentials, private paths and target content.
 

@@ -29,7 +29,8 @@ function sha256(bytes) {
 try {
   const npm = process.env.npm_execpath;
   if (!npm) throw new Error('Run with npm run pack:verify.');
-  const [pack] = JSON.parse(run(process.execPath, [npm, 'pack', '--ignore-scripts', '--pack-destination', temporary, '--json']));
+  const parsedPack = JSON.parse(run(process.execPath, [npm, 'pack', '--ignore-scripts', '--pack-destination', temporary, '--json']));
+  const [pack] = Array.isArray(parsedPack) ? parsedPack : Object.values(parsedPack);
   const archive = path.join(temporary, pack.filename);
   run('tar', ['-xzf', archive, '-C', temporary]);
   const unpacked = path.join(temporary, 'package');

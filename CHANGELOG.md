@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0-rc.8 (Stages A1 + B1 + B2 + B3 — communication, self-Viewer isolation, Monitor handoff, and external target code)
+
+- **A1:** Add session-free `help` action sharing `src/openclaw/owner-help.mjs` with `training_setup` (under 4 KiB UTF-8 basic payload, `detail: "extended"`), separate `purpose` (`diagnostic`, `onboarding`, `explicit_help`) so diagnostic checks never consume first-use welcome, distinguish `human_user` vs `ai_monitor` start instructions, check local Advisor readiness before `full_training` `create` (`ADVISOR_NOT_READY`), default omitted language to `en`, and fail closed on unsupported languages.
+- **B1:** Add `viewerMode: "self" | "dedicated"` (`openclaw.plugin.json`, `--viewer-mode` in setup) and optional `selfViewerPrivateWorkspace` (`default: false`); block `echo_owner_session` inside `:subagent:echo-` turns; enforce positive structural blind payload isolation in `before_model_request` (inspectable `messages` allowlist and top-level context field checks for `self`, zero non-empty `system` messages, zero active tools, zero Vault leaks, and `VIEWER_MODEL_CHANGED`); decouple self-Viewer workspace exclusivity from `singleLocalOwner` (fail closed with `SHARED_WORKSPACE_BLOCKED` unless `selfViewerPrivateWorkspace: true` and `<= 1` distinct owner).
+- **B2:** Add atomic SQLite `claimMonitorHandoff` + `claim_id` CAS updates for `handoff_monitor` / `collect_monitor`, fail-closed `MONITOR_ADMISSION_UNKNOWN` on concurrent calls or lost launch responses, durable progress fingerprinting halting no-progress loops (`MONITOR_NO_PROGRESS` / `STALLED_NO_PROGRESS`), retry cap (3) for confirmed failures, and full Monitor blind message isolation across `system`, `developer`, `user`, `assistant`, and `tool` roles (verifying provenance and `session_id` binding while preserving legal multi-step Monitor tool loops).
+- **B3:** Add manual human-led external target code sessions (`external_target_code`, e.g. `4588 e848` or `0042-09`) with additive schema-v4-compatible `session_external_targets` (immutability trigger) and `external_reveals` tables; separate UUID `session_id`, zero library target reservation, fail-closed validation and incompatible-mode rejection, honest `external_human_reveal` (`unverified_external_disclosure`, `target_sha256: null`) after `BLIND_COMPLETE`, pause/resume/cancel without Reveal, and pre-B3 DB compatibility.
+- Add `USER_GUIDE.md` and `USER_GUIDE_PL.md`, update `DEVELOPER.md`, support npm 12 object output in `tools/verify-distribution.mjs`, and add separate test suites for A1, B1, B2, and B3 (B09–B11).
+
 ## 0.4.0-rc.8 - OpenClaw-managed installation
 
 - Add a standard npm-pack artifact and separate setup, status, and doctor commands.

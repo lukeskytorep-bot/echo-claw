@@ -43,6 +43,19 @@
         "type": "string",
         "default": "echo-viewer"
       },
+      "viewerMode": {
+        "type": "string",
+        "enum": [
+          "self",
+          "dedicated"
+        ],
+        "description": "Use the authorized owner agent in an isolated blind subagent context (self) or a dedicated Viewer profile (dedicated)."
+      },
+      "selfViewerPrivateWorkspace": {
+        "type": "boolean",
+        "default": false,
+        "description": "Explicitly attest that the owner agent workspace is private to a single owner so self-Viewer learning notes may be stored there."
+      },
       "advisorAgentId": {
         "type": "string",
         "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",

@@ -23,6 +23,10 @@ const groups = {
     'tests/echo4-windows-cli.test.mjs',
     'tests/echo4-rc5-review.test.mjs',
     'tests/echo4-rc8.test.mjs',
+    'tests/echo4-stage-a.test.mjs',
+    'tests/echo4-stage-b1.test.mjs',
+    'tests/echo4-stage-b2.test.mjs',
+    'tests/echo4-stage-b3.test.mjs',
   ],
 };
 

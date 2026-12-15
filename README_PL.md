@@ -14,15 +14,23 @@ Szukaj identyfikatora sesji i potwierdzenia, że ECHO przyjęło krok Viewera. J
 
 > Kontynuuj tę samą sesję. Pytaj mnie o decyzję w punktach kontrolnych. Gdy zakończy się część ślepa, poinformuj mnie, że mogę poprosić o Reveal.
 
-Chcesz tylko sprawdzić dostęp? Napisz „Wywołaj `echo_owner_session` z `{"action":"training_setup"}` i powiedz, jak skonfigurowano Monitora i Doradcę”. To sprawdza dostęp właściciela bez zakładania sesji. Pierwszy przyjęty krok sprawdza dodatkowo połączenie z Viewerem.
+Aby sprawdzić konfigurację bez rozpoczynania sesji, napisz „Wywołaj `echo_owner_session` z `{"action":"help","purpose":"diagnostic","language":"pl"}` i powiedz, kto będzie Viewerem, kto może prowadzić sesję i czy mam Doradcę”. Nadal możesz użyć `training_setup`.
 
 ## Wybierz rodzaj sesji
 
-Wybierz jedną z poniższych wiadomości. Wskaż polski lub angielski. Jeśli agent pominie język sesji, ta wersja wybierze polski.
+Wybierz jedną wiadomość. Możesz rozmawiać po polsku i poprosić o sesję po angielsku lub odwrotnie. Gdy agent pominie język przy tworzeniu sesji, ECHO wybierze angielski.
 
 **Manualna — Ty prowadzisz, AI wykonuje sesję**
 
 > Rozpocznij manualną sesję RCP po polsku z ukrytym celem z biblioteki. W punktach kontrolnych czekaj na moje decyzje.
+
+**Manualna z własnym kodem celu — wariant testowy**
+
+> Poprowadzę sesję RCP po polsku. Mój kod celu to 4588 e848. Opis celu podam po zakończeniu fazy ślepej.
+
+Użyj neutralnego kodu bez podpowiedzi, np. `4588 e848` lub `0042-09`. Po uporządkowaniu spacji kod może mieć 2–64 znaki i od 1 do 4 części oddzielonych spacjami. Każda część musi zawierać cyfrę. Dozwolone są litery A–Z i a–z, cyfry, spacje, myślnik, podkreślenie i kropka. Cały kod zaczyna się i kończy literą lub cyfrą. Zera na początku zostają zachowane.
+
+Agent przekazuje go w polu `external_target_code`. ECHO pomija losowanie z biblioteki i nadaje sesji osobny identyfikator. Zachowaj go do wznowienia. Po `BLIND_COMPLETE` możesz podać opis do Reveal, poczekać albo anulować sesję. ECHO zapisuje ujawnienie w sesji bez dodawania celu do wspólnej biblioteki. Treść podana dopiero wtedy nie ma wcześniejszego potwierdzenia. W tym wariancie sesję prowadzisz osobiście.
 
 **Automatyczna — prowadzi Monitor AI**
 
@@ -36,7 +44,7 @@ Wybierz jedną z poniższych wiadomości. Wskaż polski lub angielski. Jeśli ag
 
 > Przed utworzeniem sesji sprawdź dostępność osobnego Doradcy. Jeśli jest gotowy, rozpocznij pełny trening RV Lite po polsku. Ja prowadzę. Po Reveal niech Viewer najpierw sam wyciągnie wnioski, a potem porozmawia z Doradcą.
 
-Automatyczne przekazanie prowadzenia wymaga sprawdzenia na Twoim Gatewayu. Stan `VIEWER_READY` oznacza przygotowanie sesji. Sprawdź, czy Monitor rzeczywiście podjął kolejny krok. Jeśli nie, poproś o stan bieżącej sesji, zanim zaczniesz od nowa.
+Przekazanie sesji Monitorowi wymaga sprawdzenia na Twoim Gatewayu. `VIEWER_READY` oznacza gotowość Viewera. Poproś o potwierdzenie pierwszej tury Monitora. Agent używa `handoff_monitor`, a następnie `collect_monitor` do odebrania wyniku. Przy niepewnym uruchomieniu sprawdź stan bieżącej sesji przed ponowieniem.
 
 ## Protokoły i role
 
@@ -44,11 +52,11 @@ Automatyczne przekazanie prowadzenia wymaga sprawdzenia na Twoim Gatewayu. Stan 
 - **RCP** prowadzi przez kolejne fazy. Wybierz go do bardziej szczegółowej pracy.
 - **Telepatia** ma własny protokół. Możesz zapytać „Co mam przygotować do sesji Telepatii? Na razie jej nie uruchamiaj”.
 
-Główny agent koordynuje sesję. Instalator przygotowuje osobnego **Viewera**, który podczas pracy w ciemno ma wyłączone narzędzia, oraz **Monitora** do prowadzenia sesji przez AI. Możesz też sam prowadzić Viewera. Dwaj agenci korzystający z tego samego modelu mogą mieć osobne pamięci.
+Główny agent koordynuje sesję. Bez wyboru trybu ECHO używa dedykowanego Viewera (`dedicated`). W trybie `self` ten sam agent wykonuje kroki Viewera w osobnym kontekście. Sprawdź izolację na swoim Gatewayu przed użyciem. Jeśli host nie potrafi jej potwierdzić, wybierz `dedicated`, aby użyć osobnego profilu `echo-viewer`. Zmiana dotyczy nowych sesji. Możesz prowadzić sesję samodzielnie lub powierzyć rolę prowadzącego Monitorowi w obsługiwanych trybach. [Przewodnik użytkownika](USER_GUIDE_PL.md) opisuje ustawienia.
 
 Zwykła sesja działa bez **Doradcy**. Do pełnego treningu [skonfiguruj osobnego Doradcę](https://github.com/lukeskytorep-bot/echo-claw/blob/main/docs/openclaw/ECHO_4_INSTALLATION_PL.md). Po Reveal Viewer i Doradca mogą wymienić do pięciu odpowiedzi na osobę. Monitor, który prowadził sesję, może poprosić o odrębną rozmowę z Doradcą, do trzech odpowiedzi na osobę. Każdy może zakończyć wcześniej.
 
-W pełnym treningu ECHO zapisuje przekazane notatki w przestrzeniach roboczych poszczególnych ról. Aby pominąć odczyt i zapis osobistych notatek, przed rozpoczęciem poproś o `learning_memory: off`. Polecenie „Pokaż mój dziennik aktywności ECHO” wyświetli historię zakończonych sesji bez notatek i treści rozmów.
+W pełnym treningu każda rola ma własne notatki. Zapis Viewera `self` w przestrzeni głównego agenta wymaga prywatnej przestrzeni potwierdzonej przez `selfViewerPrivateWorkspace` i jednego właściciela. Przy współdzieleniu ECHO pomija ten zapis. Ustaw `learning_memory: off`, aby wyłączyć odczyt i zapis osobistych notatek. Zapytaj „Pokaż mój dziennik aktywności ECHO”, aby zobaczyć historię bez treści notatek.
 
 ## Rozwiązywanie problemów
 
@@ -74,7 +82,7 @@ Wykonaj `openclaw plugins inspect echo-claw --runtime --json`. Brak modułu w ka
 
 > Ja prowadzę, a Viewer AI wykonuje sesję. Sprawdź wynik pierwotnego create i profil właściciela. Użyj tego samego identyfikatora sesji. Nie wymyślaj wyniku ani nie twórz duplikatu.
 
-Dla nowej sesji kolejność to `create` → `start` → `run_next`. Nazwa pola to `action` bez kropki. `manual` oznacza tryb. Kod celu, np. `4588 e848`, nie jest identyfikatorem sesji. W tej wersji sam zewnętrzny kod nie wystarczy do rozpoczęcia sesji. Agent nie powinien samowolnie zastępować go celem z biblioteki.
+Gdy prowadzisz osobiście, agent używa `create` → `start` → `run_next`. Gdy prowadzi Monitor AI, agent właściciela używa `create` → `handoff_monitor`, a przy `MONITOR_RUNNING` odbiera wynik przez `collect_monitor` dla tej samej sesji. Użyj pola `action` bez kropki. `manual` określa tryb. Do wznowienia użyj `session_id` zwróconego przez ECHO. Jeśli agent odrzuca Twój kod, sprawdź tryb manualny i prowadzenie przez człowieka. Nie zastępuj kodu losowym celem.
 
 Jeśli problem pozostaje, przekaż dokładny komunikat, etap, wersję OpenClaw i oczyszczony wynik Doctor. Usuń dane uwierzytelniające, prywatne ścieżki i treść celu.
 
