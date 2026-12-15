@@ -1,3 +1,4 @@
+import { stageCleanup } from './echo4-stage-cleanup.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -225,12 +226,8 @@ function makeB2MockApi({ pluginConfig = {}, monitorBehavior = 'complete', onMoni
 function setupPlugin(t, opts = {}) {
   const api = makeB2MockApi(opts);
   const plugin = createEchoPluginDefinition();
+  stageCleanup(t).plugin(api);
   plugin.register(api);
-  t.after(async () => {
-    const stop = api._hooks.get('gateway_stop')?.[0]?.handler;
-    if (stop) await stop();
-    if (api._ownsDir) fs.rmSync(api._dir, { recursive: true, force: true });
-  });
   return api;
 }
 
@@ -300,7 +297,7 @@ test('P1-03 concurrent handoff_monitor, second adapter instance, and response_lo
 
   // 2. Simulated "response lost" from subagent.run -> ADMISSION_UNKNOWN, subsequent calls do NOT relaunch.
   const sharedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'echo-p103-lost-'));
-  t.after(() => fs.rmSync(sharedDir, { recursive: true, force: true }));
+  stageCleanup(t).directory(sharedDir);
   const apiLost = setupPlugin(t, { pluginConfig: { dataDir: sharedDir }, monitorBehavior: 'response_lost' });
   const ownerLost = apiLost._tools.get('echo_owner_session').factory.create(ownerCtx());
   const sLost = await call(ownerLost, { action: 'create', protocol_id: 'rv-lite-core', mode: 'automation', conductor_mode: 'ai_monitor' });

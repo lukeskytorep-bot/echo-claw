@@ -1,3 +1,4 @@
+import { stageCleanup } from './echo4-stage-cleanup.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -119,12 +120,8 @@ async function call(tool, params) {
 function setupPlugin(t, opts = {}) {
   const api = makeB1MockApi(opts);
   const plugin = createEchoPluginDefinition();
+  stageCleanup(t).plugin(api);
   plugin.register(api);
-  t.after(async () => {
-    const stop = api._hooks.get('gateway_stop')?.[0]?.handler;
-    if (stop) await stop();
-    if (api._ownsDir) fs.rmSync(api._dir, { recursive: true, force: true });
-  });
   return api;
 }
 
@@ -158,7 +155,7 @@ test('B01 self-Viewer executes blind turns as main in isolated :subagent:echo-bl
     'echo-advisor': path.join(baseDir, 'ws-advisor'),
   };
   for (const ws of Object.values(workspaces)) fs.mkdirSync(ws, { recursive: true });
-  t.after(() => fs.rmSync(baseDir, { recursive: true, force: true }));
+  stageCleanup(t).directory(baseDir);
 
   const api = setupPlugin(t, {
     pluginConfig: {
@@ -217,7 +214,7 @@ test('B01 self-Viewer executes blind turns as main in isolated :subagent:echo-bl
 
 test('B02 switching between self and dedicated Viewer preserves exposure history and active session bindings', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'echo-b02-'));
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  stageCleanup(t).directory(dataDir);
 
   const apiSelf1 = setupPlugin(t, { pluginConfig: { dataDir, viewerMode: 'self' } });
   const owner1 = apiSelf1._tools.get('echo_owner_session').factory.create(ownerCtx());
@@ -225,7 +222,7 @@ test('B02 switching between self and dedicated Viewer preserves exposure history
   assert.equal(s1.viewer_agent_id, 'main');
   assert.equal((await call(owner1, { action: 'start', session_id: s1.session_id })).state, 'BLIND_RUNNING');
   assert.equal((await call(owner1, { action: 'run_next', session_id: s1.session_id })).status, 'ACCEPTED');
-  await apiSelf1._hooks.get('gateway_stop')[0].handler();
+  await stageCleanup(t).stop(apiSelf1);
 
   const apiDed = setupPlugin(t, { pluginConfig: { dataDir, viewerMode: 'dedicated' } });
   const owner2 = apiDed._tools.get('echo_owner_session').factory.create(ownerCtx());
@@ -233,7 +230,7 @@ test('B02 switching between self and dedicated Viewer preserves exposure history
   assert.equal(s2.viewer_agent_id, 'echo-viewer');
   const s1Status = await call(owner2, { action: 'status', session_id: s1.session_id });
   assert.equal(s1Status.viewer_agent_id, 'main');
-  await apiDed._hooks.get('gateway_stop')[0].handler();
+  await stageCleanup(t).stop(apiDed);
 
   const apiSelf2 = setupPlugin(t, { pluginConfig: { dataDir, viewerMode: 'self' } });
   const owner3 = apiSelf2._tools.get('echo_owner_session').factory.create(ownerCtx());
@@ -251,7 +248,7 @@ test('P1-02 / B03 default singleLocalOwner (omitted, true, false) never writes s
       'echo-advisor': path.join(baseDir, 'ws-advisor'),
     };
     for (const ws of Object.values(workspaces)) fs.mkdirSync(ws, { recursive: true });
-    t.after(() => fs.rmSync(baseDir, { recursive: true, force: true }));
+    stageCleanup(t).directory(baseDir);
 
     const cfg = { dataDir: path.join(baseDir, 'data'), viewerMode: 'self', advisorAgentId: 'echo-advisor' };
     if (singleLocalOwner !== undefined) cfg.singleLocalOwner = singleLocalOwner;
@@ -283,7 +280,7 @@ test('P1-02 / B03 default singleLocalOwner (omitted, true, false) never writes s
     'echo-advisor': path.join(baseDir2, 'ws-advisor'),
   };
   for (const ws of Object.values(workspaces2)) fs.mkdirSync(ws, { recursive: true });
-  t.after(() => fs.rmSync(baseDir2, { recursive: true, force: true }));
+  stageCleanup(t).directory(baseDir2);
 
   const api2 = setupPlugin(t, {
     pluginConfig: { dataDir: path.join(baseDir2, 'data'), viewerMode: 'self', selfViewerPrivateWorkspace: true, advisorAgentId: 'echo-advisor' },

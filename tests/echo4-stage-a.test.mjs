@@ -1,3 +1,4 @@
+import { stageCleanup } from './echo4-stage-cleanup.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -109,12 +110,8 @@ async function call(tool, params) {
 function setupPlugin(t, pluginConfig = {}, mockOpts = {}) {
   const api = makeMockApi(pluginConfig, mockOpts);
   const plugin = createEchoPluginDefinition();
+  stageCleanup(t).plugin(api);
   plugin.register(api);
-  t.after(async () => {
-    const stop = api._hooks.get('gateway_stop')?.[0]?.handler;
-    if (stop) await stop();
-    if (api._ownsDir) fs.rmSync(api._dir, { recursive: true, force: true });
-  });
   return api;
 }
 
@@ -210,7 +207,7 @@ test('A1-01 conductor-aware instructions: PL/EN human_user training runs to ACCE
 
 test('A1-02 diagnostic reads never consume first-use welcome; onboarding persists across DB reopen and stays isolated per owner', async (t) => {
   const sharedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'echo-a1-02-'));
-  t.after(() => fs.rmSync(sharedDir, { recursive: true, force: true }));
+  stageCleanup(t).directory(sharedDir);
 
   const api1 = setupPlugin(t, { dataDir: sharedDir });
   const ownerA1 = api1._tools.get('echo_owner_session').factory.create(ownerCtx('owner-A', 'chat-1'));
@@ -236,7 +233,7 @@ test('A1-02 diagnostic reads never consume first-use welcome; onboarding persist
   assert.match(onboard1.agent_guide, /intro_action=present_intro/u);
 
   // Stop plugin and reopen DB in a fresh plugin instance (simulating new chat + restart).
-  await api1._hooks.get('gateway_stop')[0].handler();
+  await stageCleanup(t).stop(api1);
 
   const api2 = setupPlugin(t, { dataDir: sharedDir });
   const ownerA2 = api2._tools.get('echo_owner_session').factory.create(ownerCtx('owner-A', 'chat-2'));
@@ -270,7 +267,7 @@ test('A1-03 Advisor readiness distinguishes missing, unregistered, and locally c
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'echo-a1-03-'));
   const advisorWs = path.join(dir, 'advisor-ws');
   fs.mkdirSync(advisorWs, { recursive: true });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  stageCleanup(t).directory(dir);
 
   // 1. Syntactically valid advisorAgentId NOT registered in runtime config -> ADVISOR_NOT_READY.
   const apiMissing = setupPlugin(t, { advisorAgentId: 'missing-advisor' }, {

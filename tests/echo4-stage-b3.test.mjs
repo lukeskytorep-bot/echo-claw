@@ -1,3 +1,4 @@
+import { stageCleanup } from './echo4-stage-cleanup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -127,12 +128,8 @@ function makeB3MockApi({ dataDir = null, singleLocalOwner = true } = {}) {
 function setupPlugin(t, opts = {}) {
   const api = makeB3MockApi(opts);
   const plugin = createEchoPluginDefinition();
+  stageCleanup(t).plugin(api);
   plugin.register(api);
-  t.after(async () => {
-    const stop = api._hooks.get('gateway_stop')?.[0]?.handler;
-    if (stop) await stop();
-    if (api._ownsDir) fs.rmSync(api._dir, { recursive: true, force: true });
-  });
   return api;
 }
 
@@ -192,7 +189,7 @@ test('B09 manual session with user external target code passes code to Viewer, u
   assert.ok(api._viewerRuns.some((r) => r.message.includes('4588 e848')), 'Viewer prompt must receive external target code as neutral trigger');
 
   // Verify DB: zero library target reservation, zero target_exposures, immutability trigger active.
-  const db = new DatabaseSync(path.join(api._dir, 'session-core.sqlite'));
+  const db = stageCleanup(t).database(new DatabaseSync(path.join(api._dir, 'session-core.sqlite')));
   const rawS1 = db.prepare('SELECT target_id, target_revision, target_sha256, blind_cue FROM sessions WHERE session_id=?').get(s1.session_id);
   assert.equal(rawS1.target_id, null);
   assert.equal(rawS1.target_revision, null);
@@ -222,7 +219,7 @@ test('B10 external human Reveal after BLIND_COMPLETE marks unverified external d
   const api = setupPlugin(t);
   const owner = api._tools.get('echo_owner_session').factory.create(ownerCtx('owner-A'));
 
-  const dbCheck = new DatabaseSync(path.join(api._dir, 'session-core.sqlite'));
+  const dbCheck = stageCleanup(t).database(new DatabaseSync(path.join(api._dir, 'session-core.sqlite')));
   const initialTargetsCount = Number(dbCheck.prepare('SELECT COUNT(*) AS n FROM targets').get().n);
   dbCheck.close();
 
@@ -291,7 +288,7 @@ test('B10 external human Reveal after BLIND_COMPLETE marks unverified external d
   assert.equal(log.entries[0].target, 'Prywatny cel 4588 e848');
 
   // Shared targets library was NEVER modified.
-  const dbAfter = new DatabaseSync(path.join(api._dir, 'session-core.sqlite'));
+  const dbAfter = stageCleanup(t).database(new DatabaseSync(path.join(api._dir, 'session-core.sqlite')));
   assert.equal(Number(dbAfter.prepare('SELECT COUNT(*) AS n FROM targets').get().n), initialTargetsCount);
   assert.equal(Number(dbAfter.prepare('SELECT COUNT(*) AS n FROM reveals').get().n), 0);
   assert.equal(Number(dbAfter.prepare('SELECT COUNT(*) AS n FROM external_reveals').get().n), 1);
@@ -307,13 +304,11 @@ test('B10 external human Reveal after BLIND_COMPLETE marks unverified external d
 
 test('B11 pre-B3 schema v4 SQLite database with active and completed sessions remains compatible after upgrade', async (t) => {
   const dir = makeTmpDir('echo4-b11-');
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  stageCleanup(t).directory(dir);
 
   // Phase 1: create an active library session and a completed library session, then simulate pre-B3 DB by dropping B3 tables.
   {
-    const api1 = makeB3MockApi({ dataDir: dir });
-    const plugin1 = createEchoPluginDefinition();
-    plugin1.register(api1);
+    const api1 = setupPlugin(t, { dataDir: dir });
     const owner1 = api1._tools.get('echo_owner_session').factory.create(ownerCtx('owner-A'));
 
     const active = await call(owner1, { action: 'create', protocol_id: 'rv-lite-core', mode: 'manual', conductor_mode: 'human_user', language: 'en' });
@@ -321,11 +316,10 @@ test('B11 pre-B3 schema v4 SQLite database with active and completed sessions re
     const step1 = await call(owner1, { action: 'run_next', session_id: active.session_id });
     assert.equal(step1.status, 'ACCEPTED');
 
-    const stop1 = api1._hooks.get('gateway_stop')?.[0]?.handler;
-    if (stop1) await stop1();
+    await stageCleanup(t).stop(api1);
 
     // Simulate pre-B3 database state (schema v4 without B3 additive tables).
-    const raw = new DatabaseSync(path.join(dir, 'session-core.sqlite'));
+    const raw = stageCleanup(t).database(new DatabaseSync(path.join(dir, 'session-core.sqlite')));
     raw.exec('DROP TABLE IF EXISTS external_reveals; DROP TABLE IF EXISTS session_external_targets;');
     assert.equal(raw.prepare("SELECT value FROM echo_meta WHERE key='schema_version'").get().value, '4');
     const tablesBefore = raw.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name);
@@ -334,13 +328,8 @@ test('B11 pre-B3 schema v4 SQLite database with active and completed sessions re
     raw.close();
 
     // Phase 2: reopen the pre-B3 database with B3 code; verify legacy active session completes cleanly AND new B3 session works.
-    const api2 = makeB3MockApi({ dataDir: dir });
-    const plugin2 = createEchoPluginDefinition();
-    plugin2.register(api2);
-    t.after(async () => {
-      const stop2 = api2._hooks.get('gateway_stop')?.[0]?.handler;
-      if (stop2) await stop2();
-    });
+    const api2 = setupPlugin(t, { dataDir: dir });
+
     const owner2 = api2._tools.get('echo_owner_session').factory.create(ownerCtx('owner-A'));
 
     const status = await call(owner2, { action: 'status', session_id: active.session_id });
